@@ -204,6 +204,8 @@ Bugs fixed
   the dense urban calibration two thirds of the FTP files lost data. The
   segments of an SDU split across PDUs are now held by SN and reassembled once
   all of them are received, in any order.
+- ``NrRlcAm`` no longer reports PDUs solely awaiting acknowledgement as pending
+  retransmission, which could cause unnecessary resource allocation and padding.
 
 Release NR-v5.1
 ---------------

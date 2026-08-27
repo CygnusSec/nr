@@ -80,6 +80,11 @@ us a note on ns-developers mailing list.
 - The following ``NrMacSchedulerNs3`` methods are now ``final``, as they depend on its private state and cannot be meaningfully overridden: ``DoCschedCellConfigReq()``, ``DoCschedUeConfigReq()``, ``DoSchedDlRlcBufferReq()``, ``DoSchedUlMacCtrlInfoReq()``, ``DoSchedDlCqiInfoReq()``, ``DoSchedUlCqiInfoReq()``, ``DoCschedUeReleaseReq()``, ``DoCschedLcConfigReq()``, ``DoCschedLcReleaseReq()``, ``DoSchedDlTriggerReq()``, ``DoSchedUlTriggerReq()``, ``DoSchedUlSrInfoReq()``, ``DoSchedSetMcs()``, ``DoSchedDlRachInfoReq()``, ``GetDlCtrlSyms()``, ``GetUlCtrlSyms()`` and ``IsMaxSrsReached()``. Schedulers that derive from ``NrMacSchedulerNs3`` and override any of them no longer compile.
 
 ### Changed Behavior
+- ``NrRlcAm`` no longer includes PDUs solely awaiting acknowledgement
+  (``m_txedBufferSize``) in ``retxQueueSize``. This field now counts only PDUs
+  pending retransmission, consistent with TS 38.322 clause 5.5. This corrects
+  the backlog reported to MAC and can reduce unnecessary resource allocation
+  and padding for AM bearers.
 
 - When another core network serves a UE, the MME of the network that served it before sends a UE Context Release Command to the gNB of the UE, which releases its RRC connection if it still has it.
 - The PGW sends the downlink packets and the GTP-C messages of a session to the SGW that created it, rather than to the SGW of its network, and the SGW sends those of a session to the PGW selected by the MME. The Create Session Request has one more F-TEID IE (the PGW S5/S8 address, which is empty for the PGW of the network of the SGW).
