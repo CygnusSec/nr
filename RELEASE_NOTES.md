@@ -23,6 +23,8 @@ New user-visible features
 
 Bugs fixed
 ----------
+- ``NrRlcAm`` no longer reports PDUs solely awaiting acknowledgement as pending
+  retransmission, which could cause unnecessary resource allocation and padding.
 
 Release NR-v5.1
 ---------------

@@ -53,6 +53,11 @@ us a note on ns-developers mailing list.
 ### New API:
 
 ### Changed Behavior
+- ``NrRlcAm`` no longer includes PDUs solely awaiting acknowledgement
+  (``m_txedBufferSize``) in ``retxQueueSize``. This field now counts only PDUs
+  pending retransmission, consistent with TS 38.322 clause 5.5. This corrects
+  the backlog reported to MAC and can reduce unnecessary resource allocation
+  and padding for AM bearers.
 
 ## Changes from NR-v5.0 to v5.1
 
