@@ -1370,7 +1370,11 @@ NrRlcAm::DoTransmitBufferStatusReport()
     r.lcid = m_lcid;
     r.txQueueSize = m_txonBufferSize;
     r.txQueueHolDelay = txonQueueHolDelay.GetMilliSeconds();
-    r.retxQueueSize = m_retxBufferSize + m_txedBufferSize;
+    // TS 38.322 clause 5.5 counts PDUs pending retransmission in the RLC data volume.
+    // Exclude PDUs held in m_txedBuffer solely while awaiting acknowledgement.
+    // NACK processing and, when its recovery conditions are met, t-PollRetransmit
+    // expiry move eligible PDUs into m_retxBuffer.
+    r.retxQueueSize = m_retxBufferSize;
     r.retxQueueHolDelay = retxQueueHolDelay.GetMilliSeconds();
 
     if (m_statusPduRequested && !m_statusProhibitTimer.IsPending())
