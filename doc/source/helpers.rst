@@ -10,6 +10,22 @@ The 'NR' module ships a number of helpers that simplify common simulation tasks:
 radio environment maps, configuring spectrum channels, and the traffic-model, fronthaul-control,
 NR-U and NR V2X extensions. Each is described below.
 
+NR Trace Output Folder
+======================
+
+By default, the standard NR trace files are written to the simulation's current working directory.
+``NrHelper::SetResultsFolder`` configures one shared folder for the PHY, MAC control, MAC
+scheduling, RLC and PDCP trace recorders. The folder must be configured before enabling traces:
+
+.. code-block:: cpp
+
+   nrHelper->SetResultsFolder("results/");
+   nrHelper->EnableTraces();
+
+The directory must already exist, and the path must end with the platform's directory separator.
+An empty folder preserves the default behavior. The configured folder also applies when individual
+trace groups, such as ``EnableDlMacSchedTraces``, are enabled instead of ``EnableTraces``.
+
 NR REM Helper
 =============
 

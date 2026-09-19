@@ -51,6 +51,8 @@ us a note on ns-developers mailing list.
 ## Changes from NR-v5.1 to v5.2
 
 ### New API:
+- Add ``NrHelper::SetResultsFolder()`` to configure one shared output folder for the standard PHY,
+  MAC control, MAC scheduling, RLC and PDCP trace files before traces are enabled.
 
 ### Changed Behavior
 
