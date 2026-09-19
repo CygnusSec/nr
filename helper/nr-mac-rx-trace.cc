@@ -16,6 +16,8 @@ NS_LOG_COMPONENT_DEFINE("NrMacRxTrace");
 
 NS_OBJECT_ENSURE_REGISTERED(NrMacRxTrace);
 
+std::string NrMacRxTrace::m_resultsFolder;
+
 std::ofstream NrMacRxTrace::m_rxedGnbMacCtrlMsgsFile;
 std::string NrMacRxTrace::m_rxedGnbMacCtrlMsgsFileName;
 std::ofstream NrMacRxTrace::m_txedGnbMacCtrlMsgsFile;
@@ -62,6 +64,12 @@ NrMacRxTrace::GetTypeId()
 }
 
 void
+NrMacRxTrace::SetResultsFolder(const std::string& resultsFolder)
+{
+    m_resultsFolder = resultsFolder;
+}
+
+void
 NrMacRxTrace::RxedGnbMacCtrlMsgsCallback(Ptr<NrMacRxTrace> macStats,
                                          std::string path,
                                          uint64_t imsi,
@@ -73,7 +81,7 @@ NrMacRxTrace::RxedGnbMacCtrlMsgsCallback(Ptr<NrMacRxTrace> macStats,
 {
     if (!m_rxedGnbMacCtrlMsgsFile.is_open())
     {
-        m_rxedGnbMacCtrlMsgsFileName = "RxedGnbMacCtrlMsgsTrace.txt";
+        m_rxedGnbMacCtrlMsgsFileName = m_resultsFolder + "RxedGnbMacCtrlMsgsTrace.txt";
         m_rxedGnbMacCtrlMsgsFile.open(m_rxedGnbMacCtrlMsgsFileName.c_str());
         m_rxedGnbMacCtrlMsgsFile << "Time"
                                  << "\t"
@@ -147,7 +155,7 @@ NrMacRxTrace::TxedGnbMacCtrlMsgsCallback(Ptr<NrMacRxTrace> macStats,
 {
     if (!m_txedGnbMacCtrlMsgsFile.is_open())
     {
-        m_txedGnbMacCtrlMsgsFileName = "TxedGnbMacCtrlMsgsTrace.txt";
+        m_txedGnbMacCtrlMsgsFileName = m_resultsFolder + "TxedGnbMacCtrlMsgsTrace.txt";
         m_txedGnbMacCtrlMsgsFile.open(m_txedGnbMacCtrlMsgsFileName.c_str());
         m_txedGnbMacCtrlMsgsFile << "Time"
                                  << "\t"
@@ -210,7 +218,7 @@ NrMacRxTrace::RxedUeMacCtrlMsgsCallback(Ptr<NrMacRxTrace> macStats,
 {
     if (!m_rxedUeMacCtrlMsgsFile.is_open())
     {
-        m_rxedUeMacCtrlMsgsFileName = "RxedUeMacCtrlMsgsTrace.txt";
+        m_rxedUeMacCtrlMsgsFileName = m_resultsFolder + "RxedUeMacCtrlMsgsTrace.txt";
         m_rxedUeMacCtrlMsgsFile.open(m_rxedUeMacCtrlMsgsFileName.c_str());
         m_rxedUeMacCtrlMsgsFile << "Time"
                                 << "\t"
@@ -276,7 +284,7 @@ NrMacRxTrace::TxedUeMacCtrlMsgsCallback(Ptr<NrMacRxTrace> macStats,
 {
     if (!m_txedUeMacCtrlMsgsFile.is_open())
     {
-        m_txedUeMacCtrlMsgsFileName = "TxedUeMacCtrlMsgsTrace.txt";
+        m_txedUeMacCtrlMsgsFileName = m_resultsFolder + "TxedUeMacCtrlMsgsTrace.txt";
         m_txedUeMacCtrlMsgsFile.open(m_txedUeMacCtrlMsgsFileName.c_str());
         m_txedUeMacCtrlMsgsFile << "Time"
                                 << "\t"
