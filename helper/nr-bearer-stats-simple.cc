@@ -98,6 +98,12 @@ NrBearerStatsSimple::GetTypeId()
 }
 
 void
+NrBearerStatsSimple::SetResultsFolder(const std::string& resultsFolder)
+{
+    m_resultsFolder = resultsFolder;
+}
+
+void
 NrBearerStatsSimple::DoDispose()
 {
     NS_LOG_FUNCTION(this);
@@ -119,7 +125,8 @@ NrBearerStatsSimple::UlTxPdu(uint16_t cellId,
 
     if (!m_ulTxOutFile.is_open())
     {
-        m_ulTxOutFile.open(GetUlTxOutputFilename().c_str());
+        const std::string outputPath = m_resultsFolder + GetUlTxOutputFilename();
+        m_ulTxOutFile.open(outputPath.c_str());
         m_ulTxOutFile << "time(s)"
                       << "\t"
                       << "cellId"
@@ -145,7 +152,8 @@ NrBearerStatsSimple::DlTxPdu(uint16_t cellId,
 
     if (!m_dlTxOutFile.is_open())
     {
-        m_dlTxOutFile.open(GetDlTxOutputFilename().c_str());
+        const std::string outputPath = m_resultsFolder + GetDlTxOutputFilename();
+        m_dlTxOutFile.open(outputPath.c_str());
         m_dlTxOutFile << "time(s)"
                       << "\t"
                       << "cellId"
@@ -173,7 +181,8 @@ NrBearerStatsSimple::UlRxPdu(uint16_t cellId,
 
     if (!m_ulRxOutFile.is_open())
     {
-        m_ulRxOutFile.open(GetUlRxOutputFilename().c_str());
+        const std::string outputPath = m_resultsFolder + GetUlRxOutputFilename();
+        m_ulRxOutFile.open(outputPath.c_str());
         m_ulRxOutFile << "time(s)"
                       << "\t"
                       << "cellId"
@@ -203,7 +212,8 @@ NrBearerStatsSimple::DlRxPdu(uint16_t cellId,
 
     if (!m_dlRxOutFile.is_open())
     {
-        m_dlRxOutFile.open(GetDlRxOutputFilename().c_str());
+        const std::string outputPath = m_resultsFolder + GetDlRxOutputFilename();
+        m_dlRxOutFile.open(outputPath.c_str());
         m_dlRxOutFile << "time(s)"
                       << "\t"
                       << "cellId"

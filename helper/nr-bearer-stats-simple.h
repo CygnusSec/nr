@@ -131,6 +131,12 @@ class NR_EXPORT NrBearerStatsSimple : public NrBearerStatsBase
     void DoDispose() override;
 
     /**
+     * @brief Set results folder
+     * @param resultsFolder string to be used as a path to results folder
+     */
+    void SetResultsFolder(const std::string& resultsFolder);
+
+    /**
      * Get the name of the file where the UL TX (RLC or PDCP) statistics will be stored.
      * @return the name of the file where the uplink statistics will be stored
      */
@@ -219,6 +225,7 @@ class NR_EXPORT NrBearerStatsSimple : public NrBearerStatsBase
      * Protocol type, by default RLC
      */
     std::string m_protocolType;
+    std::string m_resultsFolder;          //!< The results folder path
     std::string m_dlRlcTxOutputFilename;  //!< Output file name for DL RLC TX traces
     std::string m_dlRlcRxOutputFilename;  //!< Output file name for DL RLC RX traces
     std::string m_ulRlcTxOutputFilename;  //!< Output file name for UL RLC TX traces
