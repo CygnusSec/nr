@@ -527,6 +527,7 @@ set(test_sources
     test/nr-test-sfnsf.cc
     test/nr-test-subband.cc
     test/nr-test-timings.cc
+    test/nr-trace-results-folder-test.cc
     test/nr-uplink-power-control-test.cc
     test/nr-system-scheduler-test-qos.cc
     test/system-scheduler-test.cc
