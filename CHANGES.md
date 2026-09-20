@@ -53,6 +53,7 @@ us a note on ns-developers mailing list.
 ### New API:
 
 ### Changed Behavior
+- ``NrMacSchedulerLcQos`` no longer assigns to a logical channel more bytes than it can use. Previously the bytes left after the guaranteed bit rate assignment were split evenly among all the active logical channels, with no regard for how much each had queued, and the share of a logical channel that could not use it was lost as padding instead of being offered to the logical channels that still had data to send. Downlink results change for UEs whose logical channels have unequal buffer occupancy: the transport block is now filled while any logical channel has data to send.
 
 ## Changes from NR-v5.0 to v5.1
 
