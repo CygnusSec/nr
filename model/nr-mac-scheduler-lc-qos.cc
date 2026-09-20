@@ -52,7 +52,10 @@ NrMacSchedulerLcQos::DoAssignBytesToDlLC(const std::unordered_map<uint8_t, LCGPt
 
     uint32_t bytesLeftToBeAssigned = tbs;
     uint32_t bytesAssigned = 0;
-    uint64_t sumErabGueanteedBitRate = 0;
+    // Sum of the guaranteed bit rates of the active GBR LCs, expressed in the
+    // bytes they are entitled to within this slot, so that it is comparable
+    // with tbs (which is also the number of bytes of this slot).
+    uint32_t sumGbrBytesPerSlot = 0;
 
     std::vector<std::pair<uint8_t, uint8_t>>
         gbrActiveLCs; // vector that stores the LCG ID and the LC ID of the gbr active LCs
@@ -75,14 +78,18 @@ NrMacSchedulerLcQos::DoAssignBytesToDlLC(const std::unordered_map<uint8_t, LCGPt
                 GetLCG(lcg)->GetLC(lcId)->m_eRabGuaranteedBitrateDl != UINT64_MAX)
             {
                 gbrActiveLCs.emplace_back(GetLCGID(lcg), lcId);
-                sumErabGueanteedBitRate +=
-                    (GetLCG(lcg)->GetLC(lcId)->m_eRabGuaranteedBitrateDl / 8);
+                // Truncate per LC, exactly as the per-LC share below does, so
+                // that the comparison does not promise bytes that the
+                // assignment would not hand out.
+                sumGbrBytesPerSlot += static_cast<uint32_t>(
+                    slotPeriod.GetSeconds() *
+                    (GetLCG(lcg)->GetLC(lcId)->m_eRabGuaranteedBitrateDl / 8));
             }
             restActiveLCs.emplace_back(GetLCGID(lcg), lcId);
         }
     }
 
-    if (gbrActiveLCs.size() > 1 && sumErabGueanteedBitRate >= tbs)
+    if (gbrActiveLCs.size() > 1 && sumGbrBytesPerSlot >= tbs)
     {
         uint32_t bytesPerLcGbr;
 
