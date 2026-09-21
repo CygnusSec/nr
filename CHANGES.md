@@ -53,6 +53,7 @@ us a note on ns-developers mailing list.
 ### New API:
 
 ### Changed Behavior
+- ``NrMacSchedulerLcQos`` now compares the guaranteed bit rates of the active GBR/DC-GBR logical channels with the transport block size in the same unit, the bytes of one slot. Previously the sum of the guaranteed bit rates was expressed in bytes per second and compared with a per-slot TBS, so the condition was true in practically every slot in which two or more GBR logical channels were active, and the whole transport block was given to them. Downlink results change for UEs that have more than one GBR/DC-GBR bearer with ``eRabGuaranteedBitrateDl`` set: the non-GBR logical channels of such a UE are no longer starved.
 
 ## Changes from NR-v5.0 to v5.1
 
