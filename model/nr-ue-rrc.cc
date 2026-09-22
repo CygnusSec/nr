@@ -136,13 +136,13 @@ NS_OBJECT_ENSURE_REGISTERED(NrUeRrc);
 
 NrUeRrc::NrUeRrc()
     : m_cmacSapProvider(0),
-      m_rrcSapUser(nullptr),
-      m_macSapProvider(nullptr),
       m_asSapUser(nullptr),
-      m_ccmRrcSapProvider(nullptr),
       m_state(IDLE_START),
       m_imsi(0),
       m_rnti(0),
+      m_rrcSapUser(nullptr),
+      m_macSapProvider(nullptr),
+      m_ccmRrcSapProvider(nullptr),
       m_cellId(0),
       m_useRlcSm(true),
       m_useRrcReestablishment(true),

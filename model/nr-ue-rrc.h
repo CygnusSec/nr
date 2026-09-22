@@ -130,11 +130,6 @@ class NR_EXPORT NrUeRrc : public Object
      */
     ~NrUeRrc() override;
 
-    // inherited from Object
-  private:
-    void DoDispose() override;
-
-  public:
     /**
      * @brief Get the type ID.
      * @return the object TypeId
@@ -535,6 +530,25 @@ class NR_EXPORT NrUeRrc : public Object
                                            int64_t t310ElapsedMs,
                                            int64_t msSinceLastHoSuccess);
 
+  protected:
+    // inherited from Object
+    void DoDispose() override;
+
+    std::vector<NrUeCphySapProvider*> m_cphySapProvider; ///< UE CPhy SAP provider
+    std::vector<NrUeCmacSapProvider*> m_cmacSapProvider; ///< UE CMac SAP provider
+
+    NrAsSapUser* m_asSapUser; ///< AS SAP user
+
+    /// The current UE RRC state.
+    State m_state;
+
+    /// The unique UE identifier.
+    uint64_t m_imsi;
+    /**
+     * The `C-RNTI` attribute. Cell Radio Network Temporary Identifier.
+     */
+    uint16_t m_rnti;
+
   private:
     // PDCP SAP methods
     /**
@@ -933,11 +947,9 @@ class NR_EXPORT NrUeRrc : public Object
     // scheme without requiring code modifications elsewhere in the UE RRC layer.
     std::map<uint8_t, uint8_t> m_qfi2DrbidMap; ///< QFI to DR bearer id map
 
-    std::vector<NrUeCphySapUser*> m_cphySapUser;         ///< UE CPhy SAP user
-    std::vector<NrUeCphySapProvider*> m_cphySapProvider; ///< UE CPhy SAP provider
+    std::vector<NrUeCphySapUser*> m_cphySapUser; ///< UE CPhy SAP user
 
-    std::vector<NrUeCmacSapUser*> m_cmacSapUser;         ///< UE CMac SAP user
-    std::vector<NrUeCmacSapProvider*> m_cmacSapProvider; ///< UE CMac SAP provider
+    std::vector<NrUeCmacSapUser*> m_cmacSapUser; ///< UE CMac SAP user
 
     NrUeRrcSapUser* m_rrcSapUser;         ///< RRC SAP user
     NrUeRrcSapProvider* m_rrcSapProvider; ///< RRC SAP provider
@@ -946,7 +958,6 @@ class NR_EXPORT NrUeRrc : public Object
     NrPdcpSapUser* m_drbPdcpSapUser;    ///< DRB PDCP SAP user
 
     NrAsSapProvider* m_asSapProvider; ///< AS SAP provider
-    NrAsSapUser* m_asSapUser;         ///< AS SAP user
 
     // Receive API calls from the NrUeComponentCarrierManager  instance.
     // NrCcmRrcSapUser* m_ccmRrcSapUser;
@@ -954,18 +965,9 @@ class NR_EXPORT NrUeRrc : public Object
     NrUeCcmRrcSapProvider* m_ccmRrcSapProvider; ///< CCM RRC SAP provider
     NrUeCcmRrcSapUser* m_ccmRrcSapUser;         ///< CCM RRC SAP user
 
-    /// The current UE RRC state.
-    State m_state;
-
-    /// The unique UE identifier.
-    uint64_t m_imsi;
     /// Per-cell individual offset (Ocn/Ocp) in dB applied during event A3
     /// evaluation, used to bias handover (e.g. pico cell-range expansion).
     std::map<uint16_t, double> m_cellIndividualOffsetDb;
-    /**
-     * The `C-RNTI` attribute. Cell Radio Network Temporary Identifier.
-     */
-    uint16_t m_rnti;
     /**
      * The `CellId` attribute. Serving cell identifier.
      */
