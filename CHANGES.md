@@ -84,7 +84,10 @@ us a note on ns-developers mailing list.
   (``m_txedBufferSize``) in ``retxQueueSize``. This field now counts only PDUs
   pending retransmission, consistent with TS 38.322 clause 5.5. This corrects
   the backlog reported to MAC and can reduce unnecessary resource allocation
-  and padding for AM bearers.
+  and padding for AM bearers. A STATUS PDU that NACKs PDUs now sends a buffer
+  status report, since it moves them into the retransmission buffer; before,
+  the MAC learned of that demand only at the next SDU, poll or
+  ``BufferStatusReportTimer`` expiry.
 
 - When another core network serves a UE, the MME of the network that served it before sends a UE Context Release Command to the gNB of the UE, which releases its RRC connection if it still has it.
 - The PGW sends the downlink packets and the GTP-C messages of a session to the SGW that created it, rather than to the SGW of its network, and the SGW sends those of a session to the PGW selected by the MME. The Create Session Request has one more F-TEID IE (the PGW S5/S8 address, which is empty for the PGW of the network of the SGW).

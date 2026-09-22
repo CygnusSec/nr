@@ -1096,6 +1096,7 @@ NrRlcAm::DoReceivePdu(NrMacSapUser::ReceivePduParameters rxPduParams)
         }
 
         bool incrementVtA = true;
+        const uint32_t retxBufferSizeBefore = m_retxBufferSize;
 
         for (sn = m_vtA; sn < ackSn && sn < m_vtS; sn++)
         {
@@ -1190,6 +1191,15 @@ NrRlcAm::DoReceivePdu(NrMacSapUser::ReceivePduParameters rxPduParams)
             }
 
         } // loop over SN : VT(A) <= SN < ACK SN
+
+        // The buffer status report counts PDUs pending retransmission but not those merely
+        // awaiting acknowledgement, so NACKed PDUs moved into m_retxBuffer above are new data
+        // volume the MAC has not been told about. Report it now, as the poll-retransmit expiry
+        // does, rather than leaving it to the next SDU, poll or BufferStatusReportTimer tick.
+        if (m_retxBufferSize > retxBufferSizeBefore)
+        {
+            DoTransmitBufferStatusReport();
+        }
 
         return;
     }
