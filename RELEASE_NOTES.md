@@ -25,6 +25,8 @@ Bugs fixed
 ----------
 - ``NrRlcAm`` no longer reports PDUs solely awaiting acknowledgement as pending
   retransmission, which could cause unnecessary resource allocation and padding.
+  A STATUS PDU that NACKs PDUs now triggers a buffer status report, so ARQ
+  recovery no longer waits up to one ``BufferStatusReportTimer`` period.
 
 Release NR-v5.1
 ---------------

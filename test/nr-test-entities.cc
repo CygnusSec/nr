@@ -622,6 +622,9 @@ NrTestMac::DoTransmitBufferStatusReport(NrMacSapProvider::BufferStatusReportPara
 {
     NS_LOG_FUNCTION(this << params.txQueueSize << params.retxQueueSize << params.statusPduSize);
 
+    m_bsrCount++;
+    m_lastBsr = params;
+
     if (m_txOpportunityMode == AUTOMATIC_MODE)
     {
         // cancel all previously scheduled TxOpps
@@ -651,6 +654,18 @@ NrTestMac::DoTransmitBufferStatusReport(NrMacSapProvider::BufferStatusReportPara
             time += m_txOppTime;
         }
     }
+}
+
+uint32_t
+NrTestMac::GetBufferStatusReportCount() const
+{
+    return m_bsrCount;
+}
+
+NrMacSapProvider::BufferStatusReportParameters
+NrTestMac::GetLastBufferStatusReport() const
+{
+    return m_lastBsr;
 }
 
 bool

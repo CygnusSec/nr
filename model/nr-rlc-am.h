@@ -102,6 +102,8 @@ class NR_EXPORT NrRlcAm : public NrRlc
     friend class NrRlcAmStaleStatusTestCase;
     /// Grant the reassembly resynchronisation regression test access to private reassembly state
     friend class NrRlcAmReassemblyResyncTestCase;
+    /// Grant the NACK buffer status report regression test access to the retransmission buffer
+    friend class NrRlcAmNackReportTestCase;
 
     /**
      * @brief Store an incoming (from layer above us) PDU, waiting to transmit it
