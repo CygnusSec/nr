@@ -11,6 +11,8 @@
 #include "ns3/abort.h"
 #include "ns3/log.h"
 
+#include <algorithm>
+
 namespace ns3
 {
 
@@ -120,7 +122,7 @@ NrQosRule::PacketFilter::Matches(Direction d,
                                  Ipv4Address la,
                                  uint16_t rp,
                                  uint16_t lp,
-                                 uint8_t tos)
+                                 uint8_t tos) const
 {
     NS_LOG_FUNCTION(this << d << ra << la << rp << lp << (uint16_t)tos);
     if (d & direction)
@@ -188,7 +190,7 @@ NrQosRule::PacketFilter::Matches(Direction d,
                                  Ipv6Address la,
                                  uint16_t rp,
                                  uint16_t lp,
-                                 uint8_t tos)
+                                 uint8_t tos) const
 {
     NS_LOG_FUNCTION(this << d << ra << la << rp << lp << (uint16_t)tos);
     if (d & direction)
@@ -282,11 +284,17 @@ NrQosRule::NrQosRule()
     NS_LOG_FUNCTION(this);
 }
 
+NrQosRule::~NrQosRule()
+{
+    NS_LOG_FUNCTION(this);
+}
+
 uint8_t
 NrQosRule::Add(PacketFilter f)
 {
     NS_LOG_FUNCTION(this << f);
-    NS_ABORT_MSG_IF(m_numFilters >= 16, "Maximum number of packet filters limited to 16");
+    NS_ABORT_MSG_IF(m_numFilters >= m_maxFilters,
+                    "Maximum number of packet filters limited to " << +m_maxFilters);
 
     std::list<PacketFilter>::iterator it;
     for (it = m_filters.begin(); it != m_filters.end(); ++it)
@@ -298,12 +306,26 @@ NrQosRule::Add(PacketFilter f)
 }
 
 bool
+NrQosRule::Remove(PacketFilter f)
+{
+    NS_LOG_FUNCTION(this << f);
+    auto it = std::find(m_filters.begin(), m_filters.end(), f);
+    if (it == m_filters.end())
+    {
+        return false;
+    }
+    m_filters.erase(it);
+    --m_numFilters;
+    return true;
+}
+
+bool
 NrQosRule::Matches(Direction direction,
                    Ipv4Address remoteAddress,
                    Ipv4Address localAddress,
                    uint16_t remotePort,
                    uint16_t localPort,
-                   uint8_t typeOfService)
+                   uint8_t typeOfService) const
 {
     NS_LOG_FUNCTION(this << direction << remoteAddress << localAddress << std::dec << remotePort
                          << localPort << (uint16_t)typeOfService);
@@ -328,7 +350,7 @@ NrQosRule::Matches(Direction direction,
                    Ipv6Address localAddress,
                    uint16_t remotePort,
                    uint16_t localPort,
-                   uint8_t typeOfService)
+                   uint8_t typeOfService) const
 {
     NS_LOG_FUNCTION(this << direction << remoteAddress << localAddress << std::dec << remotePort
                          << localPort << (uint16_t)typeOfService);

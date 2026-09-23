@@ -120,7 +120,7 @@ class NR_EXPORT NrQosRule : public SimpleRefCount<NrQosRule>
                      Ipv4Address la,
                      uint16_t rp,
                      uint16_t lp,
-                     uint8_t tos);
+                     uint8_t tos) const;
 
         /**
          *
@@ -139,7 +139,7 @@ class NR_EXPORT NrQosRule : public SimpleRefCount<NrQosRule>
                      Ipv6Address la,
                      uint16_t rp,
                      uint16_t lp,
-                     uint8_t tos);
+                     uint8_t tos) const;
 
         /// Whether the filter needs to be applied to uplink / downlink only, or in both cases
         Direction direction;
@@ -174,14 +174,29 @@ class NR_EXPORT NrQosRule : public SimpleRefCount<NrQosRule>
     NrQosRule();
 
     /**
+     * Destructor
+     */
+    virtual ~NrQosRule();
+
+    /**
      * add a PacketFilter to the QosRule
      *
      * @param f the PacketFilter to be added
      *
-     * @return the id( 0 <= id < 16) of the newly added filter, if the addition was successful. Will
-     * fail if you try to add more than 16 filters, due to a legacy constraint from TS 24.008.
+     * @return the id( 0 <= id < m_maxFilters) of the newly added filter, if the addition was
+     * successful. Will fail if you try to add more than m_maxFilters filters (16 by default, due
+     * to a legacy constraint from TS 24.008).
      */
     uint8_t Add(PacketFilter f);
+
+    /**
+     * remove a PacketFilter from the QosRule
+     *
+     * @param f the PacketFilter to be removed
+     *
+     * @return true if a filter equal to f was found (and removed), false otherwise
+     */
+    bool Remove(PacketFilter f);
 
     /**
      *
@@ -200,7 +215,7 @@ class NR_EXPORT NrQosRule : public SimpleRefCount<NrQosRule>
                  Ipv4Address localAddress,
                  uint16_t remotePort,
                  uint16_t localPort,
-                 uint8_t typeOfService);
+                 uint8_t typeOfService) const;
 
     /**
      *
@@ -219,7 +234,7 @@ class NR_EXPORT NrQosRule : public SimpleRefCount<NrQosRule>
                  Ipv6Address localAddress,
                  uint16_t remotePort,
                  uint16_t localPort,
-                 uint8_t typeOfService);
+                 uint8_t typeOfService) const;
 
     /**
      * Get the packet filters
@@ -289,9 +304,12 @@ class NR_EXPORT NrQosRule : public SimpleRefCount<NrQosRule>
      */
     uint16_t GetProtocolNumber() const;
 
-  private:
+  protected:
     std::list<PacketFilter> m_filters; ///< packet filter list
     uint8_t m_numFilters;              ///< number of packet filters applied to this QoS rule
+    uint8_t m_maxFilters{16};          ///< maximum number of packet filters allowed
+
+  private:
     uint8_t m_precedence;              ///< precedence of the QoS rule
     uint8_t m_qfi;                     ///< QFI of the QoS rule
     NrPduSessionType m_pduSessionType; ///< type of the PDU session the rule belongs to
@@ -299,6 +317,7 @@ class NR_EXPORT NrQosRule : public SimpleRefCount<NrQosRule>
 };
 
 NR_EXPORT std::ostream& operator<<(std::ostream& os, const NrQosRule::Direction& d);
+NR_EXPORT std::ostream& operator<<(std::ostream& os, const NrQosRule::PacketFilter& f);
 
 NR_EXPORT std::ostream& operator<<(std::ostream& os, const NrPduSessionType& t);
 
