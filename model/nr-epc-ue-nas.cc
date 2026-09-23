@@ -43,8 +43,8 @@ NS_OBJECT_ENSURE_REGISTERED(NrEpcUeNas);
 
 NrEpcUeNas::NrEpcUeNas()
     : m_state(OFF),
-      m_csgId(0),
-      m_asSapProvider(nullptr)
+      m_asSapProvider(nullptr),
+      m_csgId(0)
 {
     NS_LOG_FUNCTION(this);
     m_asSapUser = new MemberNrAsSapUser<NrEpcUeNas>(this);
