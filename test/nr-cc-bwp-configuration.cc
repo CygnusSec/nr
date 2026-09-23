@@ -62,6 +62,11 @@ class CcBwpTestCase : public TestCase
                                OperationMode mode);
 
     /**
+     * @brief Test the automatic creation of an operation band with non-contiguous CCs
+     */
+    void TestNonContiguousBandConfiguration();
+
+    /**
      * @brief Test the created operation bands
      *
      * This test gets all the operation band configuration descriptors containing
@@ -188,6 +193,8 @@ CcBwpTestCase::DoRun()
     std::vector<std::reference_wrapper<CcBwpCreator::SimpleOperationBandConf>>
         operationBandConfigs = {bandConf1, bandConf2};
     TestCcBwpNumbers(operationBandConfigs); //!< Fourth test
+
+    TestNonContiguousBandConfiguration(); //!< Fifth test
 }
 
 void
@@ -206,6 +213,51 @@ CcBwpTestCase::TestBandConfiguration(double centralFrequency,
 
     bool ret = ValidateOperationBand(band);
     NS_TEST_ASSERT_MSG_EQ(ret, true, "Frequency configuration is not valid");
+}
+
+void
+CcBwpTestCase::TestNonContiguousBandConfiguration()
+{
+    constexpr double ccBandwidth = 100e6;
+    constexpr double firstCcCentralFrequency = 3.35e9;
+    constexpr double secondCcCentralFrequency = 3.65e9;
+    constexpr double expectedBandLowerFrequency = 3.3e9;
+    constexpr double expectedBandHigherFrequency = 3.7e9;
+    constexpr double expectedBandCentralFrequency = 3.5e9;
+    constexpr double expectedBandBandwidth = 400e6;
+
+    std::vector<CcBwpCreator::SimpleOperationBandConf> configuration = {
+        {firstCcCentralFrequency, ccBandwidth, 1},
+        {secondCcCentralFrequency, ccBandwidth, 1}};
+
+    CcBwpCreator creator;
+    OperationBandInfo band = creator.CreateOperationBandNonContiguousCc(configuration);
+
+    NS_TEST_ASSERT_MSG_EQ(band.m_lowerFrequency,
+                          expectedBandLowerFrequency,
+                          "Unexpected operation band lower frequency");
+    NS_TEST_ASSERT_MSG_EQ(band.m_higherFrequency,
+                          expectedBandHigherFrequency,
+                          "Unexpected operation band higher frequency");
+    NS_TEST_ASSERT_MSG_EQ(band.m_centralFrequency,
+                          expectedBandCentralFrequency,
+                          "Unexpected operation band central frequency");
+    NS_TEST_ASSERT_MSG_EQ(band.m_channelBandwidth,
+                          expectedBandBandwidth,
+                          "Unexpected operation band bandwidth");
+    NS_TEST_ASSERT_MSG_EQ(band.m_cc.size(), 2, "Unexpected number of CCs");
+    NS_TEST_ASSERT_MSG_EQ(band.m_cc.at(0)->m_centralFrequency,
+                          firstCcCentralFrequency,
+                          "Unexpected first CC central frequency");
+    NS_TEST_ASSERT_MSG_EQ(band.m_cc.at(1)->m_centralFrequency,
+                          secondCcCentralFrequency,
+                          "Unexpected second CC central frequency");
+    NS_TEST_ASSERT_MSG_LT(band.m_cc.at(0)->m_higherFrequency,
+                          band.m_cc.at(1)->m_lowerFrequency,
+                          "CCs should be separated by a frequency gap");
+
+    bool ret = ValidateOperationBand(band);
+    NS_TEST_ASSERT_MSG_EQ(ret, true, "Non-contiguous frequency configuration is not valid");
 }
 
 void

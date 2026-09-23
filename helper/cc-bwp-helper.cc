@@ -4,9 +4,11 @@
 
 #include "cc-bwp-helper.h"
 
+#include "ns3/abort.h"
 #include "ns3/log.h"
 #include "ns3/spectrum-channel.h"
 
+#include <algorithm>
 #include <fstream>
 #include <memory>
 
@@ -238,17 +240,40 @@ OperationBandInfo
 CcBwpCreator::CreateOperationBandNonContiguousCc(
     const std::vector<SimpleOperationBandConf>& configuration)
 {
+    NS_ABORT_MSG_IF(configuration.empty(), "No component carrier configuration provided");
+
     OperationBandInfo band;
     band.m_bandId = m_operationBandCounter++;
+
+    const auto& firstConf = configuration.front();
+    band.m_lowerFrequency = firstConf.m_centralFrequency - firstConf.m_channelBandwidth / 2.0;
+    band.m_higherFrequency = firstConf.m_centralFrequency + firstConf.m_channelBandwidth / 2.0;
 
     for (const auto& conf : configuration)
     {
         NS_ASSERT(conf.m_numBwp == 1);
-        band.AddCc(CreateCc(conf.m_channelBandwidth,
-                            band.m_lowerFrequency,
-                            0,
-                            m_componentCarrierCounter++,
-                            conf.m_numBwp));
+
+        const double ccLowerFrequency = conf.m_centralFrequency - conf.m_channelBandwidth / 2.0;
+        const double ccHigherFrequency = conf.m_centralFrequency + conf.m_channelBandwidth / 2.0;
+
+        band.m_lowerFrequency = std::min(band.m_lowerFrequency, ccLowerFrequency);
+        band.m_higherFrequency = std::max(band.m_higherFrequency, ccHigherFrequency);
+    }
+
+    band.m_channelBandwidth = band.m_higherFrequency - band.m_lowerFrequency;
+    band.m_centralFrequency = band.m_lowerFrequency + band.m_channelBandwidth / 2.0;
+
+    NS_LOG_INFO("Resulting OpBand: " << band);
+
+    for (const auto& conf : configuration)
+    {
+        const double ccLowerFrequency = conf.m_centralFrequency - conf.m_channelBandwidth / 2.0;
+        bool ret = band.AddCc(CreateCc(conf.m_channelBandwidth,
+                                       ccLowerFrequency,
+                                       0,
+                                       m_componentCarrierCounter++,
+                                       conf.m_numBwp));
+        NS_ASSERT(ret);
     }
 
     return band;
