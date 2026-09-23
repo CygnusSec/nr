@@ -85,6 +85,9 @@ NrHelper::NrHelper()
     m_gnbAntennaFactory.SetTypeId(UniformPlanarArray::GetTypeId());
     m_gnbBwpManagerAlgoFactory.SetTypeId(BwpManagerAlgorithmStatic::GetTypeId());
     m_ueBwpManagerAlgoFactory.SetTypeId(BwpManagerAlgorithmStatic::GetTypeId());
+    m_ueBwpManagerFactory.SetTypeId(BwpManagerUe::GetTypeId());
+    m_ueRrcFactory.SetTypeId(NrUeRrc::GetTypeId());
+    m_epcUeNasFactory.SetTypeId(NrEpcUeNas::GetTypeId());
     m_gnbUlAmcFactory.SetTypeId(NrAmc::GetTypeId());
     m_gnbDlAmcFactory.SetTypeId(NrAmc::GetTypeId());
     m_gnbBeamManagerFactory.SetTypeId(BeamManager::GetTypeId());
@@ -553,7 +556,7 @@ NrHelper::InstallSingleUeDevice(
     }
 
     Ptr<NrUeComponentCarrierManager> ccmUe =
-        DynamicCast<NrUeComponentCarrierManager>(CreateObject<BwpManagerUe>());
+        DynamicCast<NrUeComponentCarrierManager>(m_ueBwpManagerFactory.Create<BwpManagerUe>());
     DynamicCast<BwpManagerUe>(ccmUe)->SetBwpManagerAlgorithm(
         m_ueBwpManagerAlgoFactory.Create<BwpManagerAlgorithm>());
 
@@ -563,7 +566,7 @@ NrHelper::InstallSingleUeDevice(
                   "UL primary index out of bounds. Configure PrimaryUlIndex attribute of "
                   "NrUeNetDevice correctly.");
 
-    Ptr<NrUeRrc> rrc = CreateObject<NrUeRrc>();
+    Ptr<NrUeRrc> rrc = m_ueRrcFactory.Create<NrUeRrc>();
     rrc->SetPrimaryUlIndex(primaryUlIndex.Get());
     rrc->m_numberOfComponentCarriers = ueCcMap.size();
     // run InitializeSap to create the proper number of sap provider/users
@@ -609,7 +612,7 @@ NrHelper::InstallSingleUeDevice(
     {
         rrc->SetUseRlcSm(true);
     }
-    Ptr<NrEpcUeNas> nas = CreateObject<NrEpcUeNas>();
+    Ptr<NrEpcUeNas> nas = m_epcUeNasFactory.Create<NrEpcUeNas>();
 
     nas->SetAsSapProvider(rrc->GetAsSapProvider());
     nas->SetDevice(dev);
@@ -1501,6 +1504,48 @@ NrHelper::SetGnbAntennaTypeId(const std::string& typeId)
 {
     NS_LOG_FUNCTION(this);
     m_gnbAntennaFactory.SetTypeId(typeId);
+}
+
+void
+NrHelper::SetUeMacTypeId(const TypeId& typeId)
+{
+    NS_LOG_FUNCTION(this);
+    m_ueMacFactory.SetTypeId(typeId);
+}
+
+void
+NrHelper::SetUePhyTypeId(const TypeId& typeId)
+{
+    NS_LOG_FUNCTION(this);
+    m_uePhyFactory.SetTypeId(typeId);
+}
+
+void
+NrHelper::SetUeSpectrumTypeId(const TypeId& typeId)
+{
+    NS_LOG_FUNCTION(this);
+    m_ueSpectrumFactory.SetTypeId(typeId);
+}
+
+void
+NrHelper::SetUeRrcTypeId(const TypeId& typeId)
+{
+    NS_LOG_FUNCTION(this);
+    m_ueRrcFactory.SetTypeId(typeId);
+}
+
+void
+NrHelper::SetEpcUeNasTypeId(const TypeId& typeId)
+{
+    NS_LOG_FUNCTION(this);
+    m_epcUeNasFactory.SetTypeId(typeId);
+}
+
+void
+NrHelper::SetUeBwpManagerTypeId(const TypeId& typeId)
+{
+    NS_LOG_FUNCTION(this);
+    m_ueBwpManagerFactory.SetTypeId(typeId);
 }
 
 void

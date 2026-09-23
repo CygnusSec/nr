@@ -569,6 +569,60 @@ class NR_EXPORT NrHelper : public Object
     void SetGnbAntennaAttribute(const std::string& n, const AttributeValue& v);
 
     /**
+     * @brief Set the TypeId of the UE MAC. Works only before it is created.
+     *
+     * @param typeId the type of the object
+     *
+     * @see NrUeMac
+     */
+    void SetUeMacTypeId(const TypeId& typeId);
+
+    /**
+     * @brief Set the TypeId of the UE PHY. Works only before it is created.
+     *
+     * @param typeId the type of the object
+     *
+     * @see NrUePhy
+     */
+    void SetUePhyTypeId(const TypeId& typeId);
+
+    /**
+     * @brief Set the TypeId of the UE spectrum PHY. Works only before it is created.
+     *
+     * @param typeId the type of the object
+     *
+     * @see NrSpectrumPhy
+     */
+    void SetUeSpectrumTypeId(const TypeId& typeId);
+
+    /**
+     * @brief Set the TypeId of the UE RRC. Works only before it is created.
+     *
+     * @param typeId the type of the object
+     *
+     * @see NrUeRrc
+     */
+    void SetUeRrcTypeId(const TypeId& typeId);
+
+    /**
+     * @brief Set the TypeId of the UE NAS. Works only before it is created.
+     *
+     * @param typeId the type of the object
+     *
+     * @see NrEpcUeNas
+     */
+    void SetEpcUeNasTypeId(const TypeId& typeId);
+
+    /**
+     * @brief Set the TypeId of the UE BWP manager. Works only before it is created.
+     *
+     * @param typeId the type of the object
+     *
+     * @see BwpManagerUe
+     */
+    void SetUeBwpManagerTypeId(const TypeId& typeId);
+
+    /**
      * @brief Set the TypeId of the UE Channel Access Manager. Works only before it is created.
      *
      * @param typeId the type of the object
@@ -1208,6 +1262,9 @@ class NR_EXPORT NrHelper : public Object
     ObjectFactory m_gnbAntennaFactory;              //!< UE antenna factory
     ObjectFactory m_gnbBwpManagerAlgoFactory;       //!< BWP manager algorithm factory
     ObjectFactory m_ueBwpManagerAlgoFactory;        //!< BWP manager algorithm factory
+    ObjectFactory m_ueBwpManagerFactory;            //!< UE BWP manager factory
+    ObjectFactory m_ueRrcFactory;                   //!< UE RRC factory
+    ObjectFactory m_epcUeNasFactory;                //!< UE NAS factory
     ObjectFactory m_channelConditionModelFactory;   //!< Channel condition factory
     ObjectFactory m_spectrumPropagationFactory;     //!< Spectrum Factory
     ObjectFactory m_pathlossModelFactory;           //!< Pathloss factory
