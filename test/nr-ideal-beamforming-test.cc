@@ -313,7 +313,8 @@ class TestNrIdealBeamforming : public TestSuite
                {{ 100,  150, 25.0}, 8, 4, 2, 12,  99},
                {{ 100,  150, 25.0}, 8, 2, 4, 24,  99},
                {{ 100,  150, 25.0}, 4, 8, 2,  6,  93.5},
-               {{ 100,  150, 25.0}, 2, 8, 4,  4,  92.5},
+               // Z=20 puts the line of sight at 91.6 deg, inside of 92.5
+               {{ 100,  150, 20.0}, 2, 8, 4,  4,  92.5},
                  // clang-format on
              })
         {
