@@ -15,6 +15,8 @@
 #include "ns3/point-to-point-module.h"
 #include "ns3/xr-traffic-mixer-helper.h"
 
+#include <optional>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -97,6 +99,33 @@ struct VoiceApplicationSettings
     uint16_t remoteHostPort;
 };
 
+struct XrApplicationSettings
+{
+    Ptr<Node> ue;
+    Ipv4Address ueIp;
+    Ptr<NetDevice> ueNetDev;
+    NrXrConfig config;
+    uint16_t uePort;
+    std::string transportProtocol;
+    Ptr<Node> remoteHost;
+    Ptr<NrHelper> nrHelper;
+    NrQosFlow& flow;
+    Ptr<NrQosRule> rule;
+    bool isMx1;
+    std::vector<Ptr<NrQosRule>>& rules;
+    ApplicationContainer& serverApps;
+    ApplicationContainer& clientApps;
+    ApplicationContainer& pingApps;
+    std::string direction;
+    double dataRate;
+    std::optional<uint16_t> fps;
+    Ipv4Address remoteHostAddress;
+    uint16_t remoteHostPort;
+};
+
+using UeSectorContainers =
+    std::vector<std::tuple<NodeContainer, NetDeviceContainer, Ipv4InterfaceContainer>>;
+
 static void PrintUePosition(NodeContainer ueNodes);
 void ConfigureBwpTo(BandwidthPartInfoPtr& bwp, double centerFreq, double bwpBw);
 void ReportFhTrace(const SfnSf& sfn, uint16_t physCellId, uint16_t bwpId, uint64_t reqFh);
@@ -109,30 +138,10 @@ void ConfigurePhy(Ptr<NrHelper> nrHelper,
                   double beamConfElevation);
 
 void ConfigureVoiceApp(VoiceApplicationSettings& voiceAppSettings);
-void ConfigureXrApp(NodeContainer& ueContainer,
-                    uint32_t i,
-                    Ipv4InterfaceContainer& ueIpIface,
-                    enum NrXrConfig config,
-                    uint16_t uePort,
-                    std::string transportProtocol,
-                    NodeContainer& remoteHostContainer,
-                    NetDeviceContainer& ueNetDev,
-                    Ptr<NrHelper> nrHelper,
-                    NrQosFlow& flow,
-                    Ptr<NrQosRule> rule,
-                    bool isMx1,
-                    std::vector<Ptr<NrQosRule>>& rules,
-                    ApplicationContainer& serverApps,
-                    ApplicationContainer& clientApps,
-                    ApplicationContainer& pingApps,
-                    std::string direction,
-                    double arDataRate,
-                    uint16_t arFps,
-                    double vrDataRate,
-                    uint16_t vrFps,
-                    double cgDataRate,
-                    Ipv4Address remoteHostAddress,
-                    uint16_t remoteHostPort);
+void ConfigureXrApp(XrApplicationSettings& xrAppSettings);
+void ConfigureXrAppsForSectors(const UeSectorContainers& sectorContainers,
+                               XrApplicationSettings& xrAppSettings,
+                               uint16_t remoteHostPortIncrement = 0);
 static NrFhControl::FunctionalSplit StringToEnum(const std::string& str);
 
 int
@@ -1511,11 +1520,10 @@ main(int argc, char* argv[])
     ApplicationContainer clientApps;
     ApplicationContainer pingApps;
 
-    auto sectorContainers =
-        std::vector<std::tuple<NodeContainer, NetDeviceContainer, Ipv4InterfaceContainer>>{
-            {ueVoiceSector1Container, ueVoiceSector1NetDev, ueVoiceSector1IpIface},
-            {ueVoiceSector2Container, ueVoiceSector2NetDev, ueVoiceSector2IpIface},
-            {ueVoiceSector3Container, ueVoiceSector3NetDev, ueVoiceSector3IpIface}};
+    UeSectorContainers sectorContainers{
+        {ueVoiceSector1Container, ueVoiceSector1NetDev, ueVoiceSector1IpIface},
+        {ueVoiceSector2Container, ueVoiceSector2NetDev, ueVoiceSector2IpIface},
+        {ueVoiceSector3Container, ueVoiceSector3NetDev, ueVoiceSector3IpIface}};
 
     VoiceApplicationSettings voiceAppSettings = {
         .uePort = dlPortVoiceStart,
@@ -1556,358 +1564,111 @@ main(int argc, char* argv[])
             }
         }
     }
-    /*std::map<NrXrConfig, std::pair<double, std::optional<uint32_t>>> xrconfigs{
-            {AR_M3, {arDataRate, arFps}},
-            {VR_DL1, {vrDataRate, vrFps}},
-            {CG_DL1, {cgDataRate, {}}},
-            };
-     for (auto config: xrconfigs)
-     {
-    */
+    UeSectorContainers arSectorContainers{
+        {ueArSector1Container, ueArSector1NetDev, ueArSector1IpIface},
+        {ueArSector2Container, ueArSector2NetDev, ueArSector2IpIface},
+        {ueArSector3Container, ueArSector3NetDev, ueArSector3IpIface}};
 
-    for (uint32_t i = 0; i < ueArSector1Container.GetN(); ++i)
-    {
-        ConfigureXrApp(ueArSector1Container,
-                       i,
-                       ueArSector1IpIface,
-                       AR_M3,
-                       dlPortArStart,
-                       transportProtocol,
-                       remoteHostContainer,
-                       ueArSector1NetDev,
-                       nrHelper,
-                       arBearer,
-                       arRule,
-                       isMx1,
-                       arRules,
-                       serverApps,
-                       clientApps,
-                       pingApps,
-                       "DL",
-                       arDataRate,
-                       arFps,
-                       vrDataRate,
-                       vrFps,
-                       cgDataRate,
-                       internetIpIfaces.GetAddress(1),
-                       0);
+    XrApplicationSettings arDlAppSettings = {
+        .config = AR_M3,
+        .uePort = dlPortArStart,
+        .transportProtocol = transportProtocol,
+        .remoteHost = remoteHostContainer.Get(0),
+        .nrHelper = nrHelper,
+        .flow = arBearer,
+        .rule = arRule,
+        .isMx1 = isMx1,
+        .rules = arRules,
+        .serverApps = serverApps,
+        .clientApps = clientApps,
+        .pingApps = pingApps,
+        .direction = "DL",
+        .dataRate = arDataRate,
+        .fps = arFps,
+        .remoteHostAddress = internetIpIfaces.GetAddress(1),
+        .remoteHostPort = 0,
+    };
 
-        /* Ptr<TrafficGenerator3gppGenericVideo> app =
-         DynamicCast<TrafficGenerator3gppGenericVideo>(currentUeClientApps.Get(j));
-
-         app->SetAttribute("DataRate", DoubleValue(xrconfigs.at(config).first));
-         if(!xrconfigs.at(config).second.empty())
-         {
-         app->SetAttribute("Fps", DoubleValue(xrconfigs.at(config).second));
-         }*/
-    }
-    for (uint32_t i = 0; i < ueArSector2Container.GetN(); ++i)
-    {
-        ConfigureXrApp(ueArSector2Container,
-                       i,
-                       ueArSector2IpIface,
-                       AR_M3,
-                       dlPortArStart,
-                       transportProtocol,
-                       remoteHostContainer,
-                       ueArSector2NetDev,
-                       nrHelper,
-                       arBearer,
-                       arRule,
-                       isMx1,
-                       arRules,
-                       serverApps,
-                       clientApps,
-                       pingApps,
-                       "DL",
-                       arDataRate,
-                       arFps,
-                       vrDataRate,
-                       vrFps,
-                       cgDataRate,
-                       internetIpIfaces.GetAddress(1),
-                       0);
-    }
-    for (uint32_t i = 0; i < ueArSector3Container.GetN(); ++i)
-    {
-        ConfigureXrApp(ueArSector3Container,
-                       i,
-                       ueArSector3IpIface,
-                       AR_M3,
-                       dlPortArStart,
-                       transportProtocol,
-                       remoteHostContainer,
-                       ueArSector3NetDev,
-                       nrHelper,
-                       arBearer,
-                       arRule,
-                       isMx1,
-                       arRules,
-                       serverApps,
-                       clientApps,
-                       pingApps,
-                       "DL",
-                       arDataRate,
-                       arFps,
-                       vrDataRate,
-                       vrFps,
-                       cgDataRate,
-                       internetIpIfaces.GetAddress(1),
-                       0);
-    }
+    ConfigureXrAppsForSectors(arSectorContainers, arDlAppSettings);
 
     if (enableUl)
     {
-        remoteHostPort = 4121;
-        for (uint32_t i = 0; i < ueArSector1Container.GetN(); ++i)
-        {
-            ConfigureXrApp(ueArSector1Container,
-                           i,
-                           ueArSector1IpIface,
-                           AR_M3,
-                           ulPortArStart,
-                           transportProtocol,
-                           remoteHostContainer,
-                           ueArSector1NetDev,
-                           nrHelper,
-                           arUlBearer,
-                           arUlRule,
-                           isMx1,
-                           arUlRules,
-                           serverApps,
-                           clientApps,
-                           pingApps,
-                           "UL",
-                           arDataRate,
-                           arFps,
-                           vrDataRate,
-                           vrFps,
-                           cgDataRate,
-                           internetIpIfaces.GetAddress(1),
-                           remoteHostPort);
-            remoteHostPort += 3;
-        }
-        for (uint32_t i = 0; i < ueArSector2Container.GetN(); ++i)
-        {
-            ConfigureXrApp(ueArSector2Container,
-                           i,
-                           ueArSector2IpIface,
-                           AR_M3,
-                           ulPortArStart,
-                           transportProtocol,
-                           remoteHostContainer,
-                           ueArSector2NetDev,
-                           nrHelper,
-                           arUlBearer,
-                           arUlRule,
-                           isMx1,
-                           arUlRules,
-                           serverApps,
-                           clientApps,
-                           pingApps,
-                           "UL",
-                           arDataRate,
-                           arFps,
-                           vrDataRate,
-                           vrFps,
-                           cgDataRate,
-                           internetIpIfaces.GetAddress(1),
-                           remoteHostPort);
-            remoteHostPort += 3;
-        }
-        for (uint32_t i = 0; i < ueArSector3Container.GetN(); ++i)
-        {
-            ConfigureXrApp(ueArSector3Container,
-                           i,
-                           ueArSector3IpIface,
-                           AR_M3,
-                           ulPortArStart,
-                           transportProtocol,
-                           remoteHostContainer,
-                           ueArSector3NetDev,
-                           nrHelper,
-                           arUlBearer,
-                           arUlRule,
-                           isMx1,
-                           arUlRules,
-                           serverApps,
-                           clientApps,
-                           pingApps,
-                           "UL",
-                           arDataRate,
-                           arFps,
-                           vrDataRate,
-                           vrFps,
-                           cgDataRate,
-                           internetIpIfaces.GetAddress(1),
-                           remoteHostPort);
-            remoteHostPort += 3;
-        }
+        XrApplicationSettings arUlAppSettings = {
+            .config = AR_M3,
+            .uePort = ulPortArStart,
+            .transportProtocol = transportProtocol,
+            .remoteHost = remoteHostContainer.Get(0),
+            .nrHelper = nrHelper,
+            .flow = arUlBearer,
+            .rule = arUlRule,
+            .isMx1 = isMx1,
+            .rules = arUlRules,
+            .serverApps = serverApps,
+            .clientApps = clientApps,
+            .pingApps = pingApps,
+            .direction = "UL",
+            .dataRate = arDataRate,
+            .fps = arFps,
+            .remoteHostAddress = internetIpIfaces.GetAddress(1),
+            .remoteHostPort = 4121,
+        };
+
+        ConfigureXrAppsForSectors(arSectorContainers, arUlAppSettings, 3);
     }
 
-    for (uint32_t i = 0; i < ueVrSector1Container.GetN(); ++i)
-    {
-        ConfigureXrApp(ueVrSector1Container,
-                       i,
-                       ueVrSector1IpIface,
-                       VR_DL1,
-                       dlPortVrStart,
-                       transportProtocol,
-                       remoteHostContainer,
-                       ueVrSector1NetDev,
-                       nrHelper,
-                       vrBearer,
-                       vrRule,
-                       true,
-                       arRules,
-                       serverApps,
-                       clientApps,
-                       pingApps,
-                       "DL",
-                       arDataRate,
-                       arFps,
-                       vrDataRate,
-                       vrFps,
-                       cgDataRate,
-                       internetIpIfaces.GetAddress(1),
-                       0);
-    }
-    for (uint32_t i = 0; i < ueVrSector2Container.GetN(); ++i)
-    {
-        ConfigureXrApp(ueVrSector2Container,
-                       i,
-                       ueVrSector2IpIface,
-                       VR_DL1,
-                       dlPortVrStart,
-                       transportProtocol,
-                       remoteHostContainer,
-                       ueVrSector2NetDev,
-                       nrHelper,
-                       vrBearer,
-                       vrRule,
-                       true,
-                       arRules,
-                       serverApps,
-                       clientApps,
-                       pingApps,
-                       "DL",
-                       arDataRate,
-                       arFps,
-                       vrDataRate,
-                       vrFps,
-                       cgDataRate,
-                       internetIpIfaces.GetAddress(1),
-                       0);
-    }
-    for (uint32_t i = 0; i < ueVrSector3Container.GetN(); ++i)
-    {
-        ConfigureXrApp(ueVrSector3Container,
-                       i,
-                       ueVrSector3IpIface,
-                       VR_DL1,
-                       dlPortVrStart,
-                       transportProtocol,
-                       remoteHostContainer,
-                       ueVrSector3NetDev,
-                       nrHelper,
-                       vrBearer,
-                       vrRule,
-                       true,
-                       arRules,
-                       serverApps,
-                       clientApps,
-                       pingApps,
-                       "DL",
-                       arDataRate,
-                       arFps,
-                       vrDataRate,
-                       vrFps,
-                       cgDataRate,
-                       internetIpIfaces.GetAddress(1),
-                       0);
-    }
+    UeSectorContainers vrSectorContainers{
+        {ueVrSector1Container, ueVrSector1NetDev, ueVrSector1IpIface},
+        {ueVrSector2Container, ueVrSector2NetDev, ueVrSector2IpIface},
+        {ueVrSector3Container, ueVrSector3NetDev, ueVrSector3IpIface}};
 
-    for (uint32_t i = 0; i < ueCgSector1Container.GetN(); ++i)
-    {
-        ConfigureXrApp(ueCgSector1Container,
-                       i,
-                       ueCgSector1IpIface,
-                       CG_DL1,
-                       dlPortCgStart,
-                       transportProtocol,
-                       remoteHostContainer,
-                       ueCgSector1NetDev,
-                       nrHelper,
-                       cgBearer,
-                       cgRule,
-                       true,
-                       arRules,
-                       serverApps,
-                       clientApps,
-                       pingApps,
-                       "DL",
-                       arDataRate,
-                       arFps,
-                       vrDataRate,
-                       vrFps,
-                       cgDataRate,
-                       internetIpIfaces.GetAddress(1),
-                       0);
-    }
-    for (uint32_t i = 0; i < ueCgSector2Container.GetN(); ++i)
-    {
-        ConfigureXrApp(ueCgSector2Container,
-                       i,
-                       ueCgSector2IpIface,
-                       CG_DL1,
-                       dlPortCgStart,
-                       transportProtocol,
-                       remoteHostContainer,
-                       ueCgSector2NetDev,
-                       nrHelper,
-                       cgBearer,
-                       cgRule,
-                       true,
-                       arRules,
-                       serverApps,
-                       clientApps,
-                       pingApps,
-                       "DL",
-                       arDataRate,
-                       arFps,
-                       vrDataRate,
-                       vrFps,
-                       cgDataRate,
-                       internetIpIfaces.GetAddress(1),
-                       0);
-    }
-    for (uint32_t i = 0; i < ueCgSector3Container.GetN(); ++i)
-    {
-        ConfigureXrApp(ueCgSector3Container,
-                       i,
-                       ueCgSector3IpIface,
-                       CG_DL1,
-                       dlPortCgStart,
-                       transportProtocol,
-                       remoteHostContainer,
-                       ueCgSector3NetDev,
-                       nrHelper,
-                       cgBearer,
-                       cgRule,
-                       true,
-                       arRules,
-                       serverApps,
-                       clientApps,
-                       pingApps,
-                       "DL",
-                       arDataRate,
-                       arFps,
-                       vrDataRate,
-                       vrFps,
-                       cgDataRate,
-                       internetIpIfaces.GetAddress(1),
-                       0);
-    }
+    XrApplicationSettings vrAppSettings = {
+        .config = VR_DL1,
+        .uePort = dlPortVrStart,
+        .transportProtocol = transportProtocol,
+        .remoteHost = remoteHostContainer.Get(0),
+        .nrHelper = nrHelper,
+        .flow = vrBearer,
+        .rule = vrRule,
+        .isMx1 = true,
+        .rules = arRules,
+        .serverApps = serverApps,
+        .clientApps = clientApps,
+        .pingApps = pingApps,
+        .direction = "DL",
+        .dataRate = vrDataRate,
+        .fps = vrFps,
+        .remoteHostAddress = internetIpIfaces.GetAddress(1),
+        .remoteHostPort = 0,
+    };
+
+    ConfigureXrAppsForSectors(vrSectorContainers, vrAppSettings);
+
+    UeSectorContainers cgSectorContainers{
+        {ueCgSector1Container, ueCgSector1NetDev, ueCgSector1IpIface},
+        {ueCgSector2Container, ueCgSector2NetDev, ueCgSector2IpIface},
+        {ueCgSector3Container, ueCgSector3NetDev, ueCgSector3IpIface}};
+
+    XrApplicationSettings cgAppSettings = {
+        .config = CG_DL1,
+        .uePort = dlPortCgStart,
+        .transportProtocol = transportProtocol,
+        .remoteHost = remoteHostContainer.Get(0),
+        .nrHelper = nrHelper,
+        .flow = cgBearer,
+        .rule = cgRule,
+        .isMx1 = true,
+        .rules = arRules,
+        .serverApps = serverApps,
+        .clientApps = clientApps,
+        .pingApps = pingApps,
+        .direction = "DL",
+        .dataRate = cgDataRate,
+        .fps = std::nullopt,
+        .remoteHostAddress = internetIpIfaces.GetAddress(1),
+        .remoteHostPort = 0,
+    };
+
+    ConfigureXrAppsForSectors(cgSectorContainers, cgAppSettings);
 
     pingApps.Start(MilliSeconds(100));
     pingApps.Stop(appStartTimeMs);
@@ -2257,38 +2018,34 @@ ConfigurePhy(Ptr<NrHelper> nrHelper,
 }
 
 void
-ConfigureXrApp(NodeContainer& ueContainer,
-               uint32_t i,
-               Ipv4InterfaceContainer& ueIpIface,
-               enum NrXrConfig config,
-               uint16_t uePort,
-               std::string transportProtocol,
-               NodeContainer& remoteHostContainer,
-               NetDeviceContainer& ueNetDev,
-               Ptr<NrHelper> nrHelper,
-               NrQosFlow& flow,
-               Ptr<NrQosRule> rule,
-               bool isMx1,
-               std::vector<Ptr<NrQosRule>>& rules,
-               ApplicationContainer& serverApps,
-               ApplicationContainer& clientApps,
-               ApplicationContainer& pingApps,
-               std::string direction,
-               double arDataRate,
-               uint16_t arFps,
-               double vrDataRate,
-               uint16_t vrFps,
-               double cgDataRate,
-               Ipv4Address remoteHostAddress,
-               uint16_t remoteHostPort)
+ConfigureXrAppsForSectors(const UeSectorContainers& sectorContainers,
+                          XrApplicationSettings& xrAppSettings,
+                          uint16_t remoteHostPortIncrement)
+{
+    for (const auto& [nodeContainer, netDevContainer, ipIfaceContainer] : sectorContainers)
+    {
+        for (uint32_t i = 0; i < nodeContainer.GetN(); ++i)
+        {
+            xrAppSettings.ue = nodeContainer.Get(i);
+            xrAppSettings.ueIp = ipIfaceContainer.GetAddress(i, 0);
+            xrAppSettings.ueNetDev = netDevContainer.Get(i);
+            ConfigureXrApp(xrAppSettings);
+            xrAppSettings.remoteHostPort += remoteHostPortIncrement;
+        }
+    }
+}
+
+void
+ConfigureXrApp(XrApplicationSettings& xrAppSettings)
 {
     XrTrafficMixerHelper trafficMixerHelper;
-    Ipv4Address ipAddress = ueIpIface.GetAddress(i, 0);
-    trafficMixerHelper.ConfigureXr(config);
-    auto it = XrPreconfig.find(config);
+    trafficMixerHelper.ConfigureXr(xrAppSettings.config);
+    auto it = XrPreconfig.find(xrAppSettings.config);
 
-    Ipv4Address address = direction == "UL" ? remoteHostAddress : ipAddress;
-    uint16_t port = direction == "UL" ? remoteHostPort : uePort;
+    Ipv4Address address =
+        xrAppSettings.direction == "UL" ? xrAppSettings.remoteHostAddress : xrAppSettings.ueIp;
+    uint16_t port =
+        xrAppSettings.direction == "UL" ? xrAppSettings.remoteHostPort : xrAppSettings.uePort;
 
     std::vector<Address> addresses;
     std::vector<InetSocketAddress> localAddresses;
@@ -2306,71 +2063,71 @@ ConfigureXrApp(NodeContainer& ueContainer,
     // This is a workaround until a static ARP capability is provided
     PingHelper ping(address);
 
-    if (direction == "UL")
+    if (xrAppSettings.direction == "UL")
     {
-        pingApps.Add(ping.Install(ueContainer.Get(i)));
-        currentUeClientApps.Add(
-            trafficMixerHelper.Install(transportProtocol, addresses, ueContainer.Get(i)));
+        xrAppSettings.pingApps.Add(ping.Install(xrAppSettings.ue));
+        currentUeClientApps.Add(trafficMixerHelper.Install(xrAppSettings.transportProtocol,
+                                                           addresses,
+                                                           xrAppSettings.ue));
     }
     else
     {
-        pingApps.Add(ping.Install(remoteHostContainer));
-        currentUeClientApps.Add(
-            trafficMixerHelper.Install(transportProtocol, addresses, remoteHostContainer.Get(0)));
+        xrAppSettings.pingApps.Add(ping.Install(xrAppSettings.remoteHost));
+        currentUeClientApps.Add(trafficMixerHelper.Install(xrAppSettings.transportProtocol,
+                                                           addresses,
+                                                           xrAppSettings.remoteHost));
     }
 
-    Ptr<NetDevice> ueDevice = ueNetDev.Get(i);
+    // Activate a dedicated flow for the traffic type per node
+    xrAppSettings.nrHelper->ActivateDedicatedQosFlow(xrAppSettings.ueNetDev,
+                                                     xrAppSettings.flow,
+                                                     xrAppSettings.rule);
 
     // Activate a dedicated flow for the traffic type per node
-    nrHelper->ActivateDedicatedQosFlow(ueDevice, flow, rule);
-
-    // Activate a dedicated flow for the traffic type per node
-    if (isMx1)
+    if (xrAppSettings.isMx1)
     {
-        nrHelper->ActivateDedicatedQosFlow(ueDevice, flow, rule);
+        xrAppSettings.nrHelper->ActivateDedicatedQosFlow(xrAppSettings.ueNetDev,
+                                                         xrAppSettings.flow,
+                                                         xrAppSettings.rule);
     }
     else
     {
-        NS_ASSERT(rules.size() >= currentUeClientApps.GetN());
+        NS_ASSERT(xrAppSettings.rules.size() >= currentUeClientApps.GetN());
         for (uint32_t j = 0; j < currentUeClientApps.GetN(); j++)
         {
-            nrHelper->ActivateDedicatedQosFlow(ueDevice, flow, rules[j]);
+            xrAppSettings.nrHelper->ActivateDedicatedQosFlow(xrAppSettings.ueNetDev,
+                                                             xrAppSettings.flow,
+                                                             xrAppSettings.rules[j]);
         }
     }
 
     for (uint32_t j = 0; j < currentUeClientApps.GetN(); j++)
     {
-        PacketSinkHelper dlPacketSinkHelper(transportProtocol, localAddresses.at(j));
+        PacketSinkHelper dlPacketSinkHelper(xrAppSettings.transportProtocol, localAddresses.at(j));
         Ptr<Application> packetSink;
-        if (direction == "UL")
+        if (xrAppSettings.direction == "UL")
         {
-            packetSink = dlPacketSinkHelper.Install(remoteHostContainer.Get(0)).Get(0);
+            packetSink = dlPacketSinkHelper.Install(xrAppSettings.remoteHost).Get(0);
         }
         else
         {
-            packetSink = dlPacketSinkHelper.Install(ueContainer.Get(i)).Get(0);
+            packetSink = dlPacketSinkHelper.Install(xrAppSettings.ue).Get(0);
         }
 
-        serverApps.Add(packetSink);
+        xrAppSettings.serverApps.Add(packetSink);
 
         Ptr<TrafficGenerator3gppGenericVideo> app =
             DynamicCast<TrafficGenerator3gppGenericVideo>(currentUeClientApps.Get(j));
-        if (app && config == NrXrConfig::AR_M3)
+        if (app)
         {
-            app->SetAttribute("DataRate", DoubleValue(arDataRate));
-            app->SetAttribute("Fps", UintegerValue(arFps));
-        }
-        else if (app && config == NrXrConfig::VR_DL1)
-        {
-            app->SetAttribute("DataRate", DoubleValue(vrDataRate));
-            app->SetAttribute("Fps", UintegerValue(vrFps));
-        }
-        else if (app && config == NrXrConfig::CG_DL1)
-        {
-            app->SetAttribute("DataRate", DoubleValue(cgDataRate));
+            app->SetAttribute("DataRate", DoubleValue(xrAppSettings.dataRate));
+            if (xrAppSettings.fps)
+            {
+                app->SetAttribute("Fps", UintegerValue(*xrAppSettings.fps));
+            }
         }
     }
-    clientApps.Add(currentUeClientApps);
+    xrAppSettings.clientApps.Add(currentUeClientApps);
 }
 
 void
