@@ -1096,6 +1096,7 @@ NrRlcAm::DoReceivePdu(NrMacSapUser::ReceivePduParameters rxPduParams)
         }
 
         bool incrementVtA = true;
+        const uint32_t retxBufferSizeBefore = m_retxBufferSize;
 
         for (sn = m_vtA; sn < ackSn && sn < m_vtS; sn++)
         {
@@ -1190,6 +1191,15 @@ NrRlcAm::DoReceivePdu(NrMacSapUser::ReceivePduParameters rxPduParams)
             }
 
         } // loop over SN : VT(A) <= SN < ACK SN
+
+        // The buffer status report counts PDUs pending retransmission but not those merely
+        // awaiting acknowledgement, so NACKed PDUs moved into m_retxBuffer above are new data
+        // volume the MAC has not been told about. Report it now, as the poll-retransmit expiry
+        // does, rather than leaving it to the next SDU, poll or BufferStatusReportTimer tick.
+        if (m_retxBufferSize > retxBufferSizeBefore)
+        {
+            DoTransmitBufferStatusReport();
+        }
 
         return;
     }
@@ -1370,7 +1380,11 @@ NrRlcAm::DoTransmitBufferStatusReport()
     r.lcid = m_lcid;
     r.txQueueSize = m_txonBufferSize;
     r.txQueueHolDelay = txonQueueHolDelay.GetMilliSeconds();
-    r.retxQueueSize = m_retxBufferSize + m_txedBufferSize;
+    // TS 38.322 clause 5.5 counts PDUs pending retransmission in the RLC data volume.
+    // Exclude PDUs held in m_txedBuffer solely while awaiting acknowledgement.
+    // NACK processing and, when its recovery conditions are met, t-PollRetransmit
+    // expiry move eligible PDUs into m_retxBuffer.
+    r.retxQueueSize = m_retxBufferSize;
     r.retxQueueHolDelay = retxQueueHolDelay.GetMilliSeconds();
 
     if (m_statusPduRequested && !m_statusProhibitTimer.IsPending())

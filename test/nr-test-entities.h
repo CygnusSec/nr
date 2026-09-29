@@ -363,6 +363,16 @@ class NrTestMac : public Object
      * @return the number of bytes received
      */
     uint32_t GetRxBytes();
+    /**
+     * @brief Get the number of buffer status reports received from the RLC
+     * @return the number of buffer status reports
+     */
+    uint32_t GetBufferStatusReportCount() const;
+    /**
+     * @brief Get the last buffer status report received from the RLC
+     * @return the last buffer status report
+     */
+    NrMacSapProvider::BufferStatusReportParameters GetLastBufferStatusReport() const;
 
   private:
     // forwarded from NrMacSapProvider
@@ -386,6 +396,9 @@ class NrTestMac : public Object
     uint8_t m_rlcHeaderType;     ///< RLC header type
     bool m_pdcpHeaderPresent;    ///< PDCP header present?
     uint8_t m_txOpportunityMode; ///< transmit opportunity mode
+
+    uint32_t m_bsrCount{0};                                    ///< buffer status reports received
+    NrMacSapProvider::BufferStatusReportParameters m_lastBsr{}; ///< last buffer status report
 
     Ptr<NetDevice> m_device; ///< the device
 
