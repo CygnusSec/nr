@@ -1140,6 +1140,38 @@ class NR_EXPORT NrHelper : public Object
                          Ptr<NetDevice> sourceGnbDev,
                          uint16_t targetCellId);
 
+  protected:
+    /**
+     * Get the object factory used to create the UE MAC of a bandwidth part.
+     * Subclasses may override it to install different MAC types on different
+     * bandwidth parts of the same UE.
+     *
+     * @param bwpId the index of the bandwidth part within the UE device
+     * @return the factory configured with SetUeMacTypeId() and SetUeMacAttribute()
+     */
+    virtual ObjectFactory GetUeMacFactory(uint8_t bwpId) const;
+
+    /**
+     * Get the object factory used to create the UE PHY of a bandwidth part.
+     * Subclasses may override it to install different PHY types on different
+     * bandwidth parts of the same UE.
+     *
+     * @param bwpId the index of the bandwidth part within the UE device
+     * @return the factory configured with SetUePhyTypeId() and SetUePhyAttribute()
+     */
+    virtual ObjectFactory GetUePhyFactory(uint8_t bwpId) const;
+
+    /**
+     * Get the object factory used to create the UE spectrum PHY of a bandwidth
+     * part.  Subclasses may override it to install different spectrum PHY types
+     * on different bandwidth parts of the same UE.
+     *
+     * @param bwpId the index of the bandwidth part within the UE device
+     * @return the factory configured with SetUeSpectrumTypeId() and
+     *         SetUeSpectrumAttribute()
+     */
+    virtual ObjectFactory GetUeSpectrumFactory(uint8_t bwpId) const;
+
   private:
     bool IsMimoFeedbackEnabled() const; ///< Let UE compute MIMO feedback with PMI and RI
     ObjectFactory m_pmSearchFactory;    ///< Factory for precoding matrix search algorithm
@@ -1184,12 +1216,14 @@ class NR_EXPORT NrHelper : public Object
     Ptr<NrGnbMac> CreateGnbMac();
     Ptr<NrFhControl> CreateNrFhControl();
 
-    Ptr<NrUeMac> CreateUeMac() const;
+    Ptr<NrUeMac> CreateUeMac(const ObjectFactory& macFactory) const;
     Ptr<NrUePhy> CreateUePhy(const Ptr<Node>& n,
                              const BandwidthPartInfoPtr& bwp,
                              const Ptr<NrUeNetDevice>& dev,
                              const NrSpectrumPhy::NrPhyDlHarqFeedbackCallback& dlHarqCallback,
-                             const NrSpectrumPhy::NrPhyRxCtrlEndOkCallback& phyRxCtrlCallback);
+                             const NrSpectrumPhy::NrPhyRxCtrlEndOkCallback& phyRxCtrlCallback,
+                             const ObjectFactory& phyFactory,
+                             const ObjectFactory& spectrumFactory);
 
     Ptr<NetDevice> InstallSingleUeDevice(
         const Ptr<Node>& n,

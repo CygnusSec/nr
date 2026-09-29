@@ -377,11 +377,32 @@ NrHelper::UpdateDeviceConfigs(const NetDeviceContainer& netDevs)
     }
 }
 
+ObjectFactory
+NrHelper::GetUeMacFactory(uint8_t bwpId) const
+{
+    NS_LOG_FUNCTION(this << +bwpId);
+    return m_ueMacFactory;
+}
+
+ObjectFactory
+NrHelper::GetUePhyFactory(uint8_t bwpId) const
+{
+    NS_LOG_FUNCTION(this << +bwpId);
+    return m_uePhyFactory;
+}
+
+ObjectFactory
+NrHelper::GetUeSpectrumFactory(uint8_t bwpId) const
+{
+    NS_LOG_FUNCTION(this << +bwpId);
+    return m_ueSpectrumFactory;
+}
+
 Ptr<NrUeMac>
-NrHelper::CreateUeMac() const
+NrHelper::CreateUeMac(const ObjectFactory& macFactory) const
 {
     NS_LOG_FUNCTION(this);
-    Ptr<NrUeMac> mac = m_ueMacFactory.Create<NrUeMac>();
+    Ptr<NrUeMac> mac = macFactory.Create<NrUeMac>();
     return mac;
 }
 
@@ -390,11 +411,13 @@ NrHelper::CreateUePhy(const Ptr<Node>& n,
                       const BandwidthPartInfoPtr& bwp,
                       const Ptr<NrUeNetDevice>& dev,
                       const NrSpectrumPhy::NrPhyDlHarqFeedbackCallback& dlHarqCallback,
-                      const NrSpectrumPhy::NrPhyRxCtrlEndOkCallback& phyRxCtrlCallback)
+                      const NrSpectrumPhy::NrPhyRxCtrlEndOkCallback& phyRxCtrlCallback,
+                      const ObjectFactory& phyFactory,
+                      const ObjectFactory& spectrumFactory)
 {
     NS_LOG_FUNCTION(this);
 
-    Ptr<NrUePhy> phy = m_uePhyFactory.Create<NrUePhy>();
+    Ptr<NrUePhy> phy = phyFactory.Create<NrUePhy>();
 
     NS_ASSERT(bwp->GetChannel() != nullptr);
 
@@ -416,8 +439,7 @@ NrHelper::CreateUePhy(const Ptr<Node>& n,
         mm,
         "MobilityModel needs to be set on node before calling NrHelper::InstallUeDevice ()");
 
-    Ptr<NrSpectrumPhy> channelPhy =
-        m_ueSpectrumFactory.Create<NrSpectrumPhy>(); // Create NrSpectrumPhy
+    Ptr<NrSpectrumPhy> channelPhy = spectrumFactory.Create<NrSpectrumPhy>(); // Create NrSpectrumPhy
 
     channelPhy->SetPhyDlHarqFeedbackCallback(dlHarqCallback);
 
@@ -527,7 +549,7 @@ NrHelper::InstallSingleUeDevice(
         cc->SetDlBandwidth(static_cast<uint16_t>(bwInKhz / 100));
         cc->SetArfcn(NrPhy::FrequencyHzToArfcn(allBwps[bwpId].get()->m_centralFrequency));
 
-        auto mac = CreateUeMac();
+        auto mac = CreateUeMac(GetUeMacFactory(bwpId));
         cc->SetMac(mac);
 
         auto phy = CreateUePhy(n,
@@ -537,7 +559,9 @@ NrHelper::InstallSingleUeDevice(
                                std::bind(&NrUeNetDevice::RouteIngoingCtrlMsgs,
                                          dev,
                                          std::placeholders::_1,
-                                         cc->GetArfcn()));
+                                         cc->GetArfcn()),
+                               GetUePhyFactory(bwpId),
+                               GetUeSpectrumFactory(bwpId));
 
         phy->SetBwpId(bwpId);
         cc->SetPhy(phy);
