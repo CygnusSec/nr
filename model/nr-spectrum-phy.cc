@@ -1839,42 +1839,43 @@ NrSpectrumPhy::ProcessReceivedPacketBurst()
                 NS_LOG_INFO("TB failed");
             }
 
-            if (gnbRx)
-            {
-                RxPacketTraceParams traceParams(tbInfo,
-                                                m_dataErrorModelEnabled,
-                                                rnti,
-                                                gnbRx->GetCellId(),
-                                                GetBwpId(),
-                                                255);
-                m_rxPacketTraceGnb(traceParams);
-            }
-            else if (ueRx)
-            {
-                Ptr<NrUePhy> phy = (DynamicCast<NrUePhy>(m_phy));
-                uint8_t cqi = phy->ComputeCqi(m_sinrPerceived);
-                RxPacketTraceParams traceParams(tbInfo,
-                                                m_dataErrorModelEnabled,
-                                                rnti,
-                                                ueRx->GetCellId(),
-                                                GetBwpId(),
-                                                cqi);
-                m_rxPacketTraceUe(traceParams);
-
-                if (m_enableDlDataPathlossTrace)
-                {
-                    m_dlDataPathlossTrace(GetCellId(),
-                                          GetBwpId(),
-                                          GetMobility()->GetObject<Node>()->GetId(),
-                                          m_dlDataPathloss,
-                                          cqi);
-                }
-            }
-
-            // send HARQ feedback (if not already done for this TB)
+            // A TB can carry several MAC PDUs (e.g. data and a BSR); trace
+            // and send HARQ feedback once per TB
             if (!tbInfo.m_harqFeedbackSent)
             {
                 tbInfo.m_harqFeedbackSent = true;
+                if (gnbRx)
+                {
+                    RxPacketTraceParams traceParams(tbInfo,
+                                                    m_dataErrorModelEnabled,
+                                                    rnti,
+                                                    gnbRx->GetCellId(),
+                                                    GetBwpId(),
+                                                    255);
+                    m_rxPacketTraceGnb(traceParams);
+                }
+                else if (ueRx)
+                {
+                    Ptr<NrUePhy> phy = (DynamicCast<NrUePhy>(m_phy));
+                    uint8_t cqi = phy->ComputeCqi(m_sinrPerceived);
+                    RxPacketTraceParams traceParams(tbInfo,
+                                                    m_dataErrorModelEnabled,
+                                                    rnti,
+                                                    ueRx->GetCellId(),
+                                                    GetBwpId(),
+                                                    cqi);
+                    m_rxPacketTraceUe(traceParams);
+
+                    if (m_enableDlDataPathlossTrace)
+                    {
+                        m_dlDataPathlossTrace(GetCellId(),
+                                              GetBwpId(),
+                                              GetMobility()->GetObject<Node>()->GetId(),
+                                              m_dlDataPathloss,
+                                              cqi);
+                    }
+                }
+
                 if (tbInfo.m_expected.m_isDownlink) // DL TB
                 {
                     NS_ASSERT(harqDlInfoMap.find(rnti) == harqDlInfoMap.end());
