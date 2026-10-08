@@ -48,6 +48,25 @@ the cracks, unfortunately.  If you, as a user, can suggest improvements
 to this file based on your experience, please contribute a patch or drop
 us a note on ns-developers mailing list.
 
+## Changes from NR-v5.3 to v5.4
+
+### New API:
+- Add ``NrControlMessage::SL_HARQ`` to ``NrControlMessage::messageType`` for sidelink HARQ feedback messages.
+- Add a default constructor to ``RxPacketTraceParams`` so that derived trace-parameter structs can be default-constructed.
+- Make the ``NrPdcp`` sequence-number state (``m_txSequenceNumber``, ``m_rxSequenceNumber``) protected so that subclasses can maintain it.
+- Make ``NrUeRrc::DoDispose()`` and selected state and SAP members (``m_state``, ``m_imsi``, ``m_rnti``, ``m_cphySapProvider``, ``m_cmacSapProvider``, ``m_asSapUser``) protected so that subclasses can access them.
+- Add ``NrQosRule::Remove()`` to remove a packet filter from a QoS rule, make the ``NrQosRule`` destructor virtual and the ``Matches()`` methods of ``NrQosRule`` and ``NrQosRule::PacketFilter`` const, and make the packet filter list and count protected, together with a new ``m_maxFilters`` limit (default 16) that subclasses may raise.
+- Make ``NrEpcUeNas::Send()`` virtual, and make ``NrEpcUeNas::DoRecvData()`` virtual and protected, together with selected state and SAP members (``m_state``, ``m_asSapProvider``, ``m_asSapUser``, ``m_forwardUpCallback``, ``m_qosFlowsToBeActivatedListForReconnection``), so that subclasses can extend the NAS.
+- Add ``NrHelper::SetUeMacTypeId()``, ``SetUePhyTypeId()``, ``SetUeSpectrumTypeId()``, ``SetUeRrcTypeId()``, ``SetEpcUeNasTypeId()`` and ``SetUeBwpManagerTypeId()`` so that subclasses of the corresponding UE components can be installed; the UE RRC, NAS and BWP manager are now created through object factories.
+- Add ``NrEpcPgwApplication::AddRemoteUe()`` and ``RemoveRemoteUe()``, and the corresponding ``NrNoBackhaulEpcHelper`` methods, to register the IPv4 address of a remote UE connected to an L3 UE-to-Network relay UE, so that the PGW sends downlink packets for the remote UE to the relay UE.
+- Add protected virtual ``NrHelper::GetUeMacFactory()``, ``GetUePhyFactory()`` and ``GetUeSpectrumFactory()`` so that subclasses can install different UE MAC, PHY and spectrum PHY types on different bandwidth parts of the same UE.
+- Add protected virtual ``NrRlc::DeliverPdcpPdu()``, through which ``NrRlc::ReassembleSdus()`` delivers reassembled SDUs, so that subclasses can redirect them to a different upper-layer SAP.
+- Add static NrPhy::ParsePattern(), the inverse of NrPhy::GetPattern(), to convert a TDD pattern string such as "DL|DL|F|UL|UL" to a vector of LteNrTddSlotType.
+- Add NrSqliteStatsTable, a base class for helpers that store trace rows in an SQLite table. It handles table creation, removal of rows with the same seed and run, row caching and batched insertion.
+- Add ``NrUePhy::AssignStreams()``, which forwards to a new protected virtual ``NrUePhy::DoAssignStreams()``, and call it from ``NrHelper::AssignStreams()``, so that UE PHY subclasses can assign streams to their random variables. The base implementation assigns no streams.
+
+### Changed Behavior
+
 ## Changes from NR-v5.2 to v5.3
 
 ### New API:
