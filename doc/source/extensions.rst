@@ -19,13 +19,11 @@ https://gitlab.com/cttc-lena/nr-u, with documentation at https://cttc-lena.gitla
 installation instructions in its ``README``. The current NR-U code is compatible with 5G-LENA v1.2
 and ns-3.35; it is not under active development, although it may still be updated.
 
-NR V2X
-======
-The sidelink and NR-V2X extension adds **direct device-to-device (vehicular) communication**. It
-implements the NR sidelink following 3GPP TR 38.885: broadcast (Mode 4-like) and out-of-coverage V2V
-operation, PSCCH/PSSCH multiplexing, Mode-2 UE-selected resource allocation (sensing-based and random,
-with semi-persistent scheduling), and the sidelink control information (SCI). It is under active
-development in the ``nr-v2x-dev`` branch of the NR repository
-(https://gitlab.com/cttc-lena/nr/-/tree/nr-v2x-dev); the design is described in Section 2.16 of the
-extension documentation (https://5g-lena.cttc.es/static/archive/NR_V2X_V0.1_doc.pdf). The latest
-release is compatible with 5G-LENA v3.1 and ns-3.42.
+Sidelink
+========
+The NR sidelink extension adds **direct device-to-device communication** over the PC5
+interface, supporting V2X and public-safety use cases. It implements Mode 2 (UE-selected)
+resource allocation with sensing-based and random selection, dynamic and semi-persistent
+scheduling, sidelink HARQ with PSFCH feedback, sidelink error models and adaptive MCS
+control. It supersedes the earlier NR-V2X extension that was developed in a separate branch.
+The design, traces, examples and tests are described in :doc:`sidelink`.
