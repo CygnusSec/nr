@@ -78,6 +78,13 @@ class NR_EXPORT NrBearerStatsCalculator : public NrBearerStatsBase
      */
     static TypeId GetTypeId();
     void DoDispose() override;
+
+    /**
+     * @brief Set results folder
+     * @param resultsFolder string to be used as a path to results folder
+     */
+    void SetResultsFolder(const std::string& resultsFolder);
+
     /**
      *
      * @param t the value of the StartTime attribute
@@ -347,6 +354,7 @@ class NR_EXPORT NrBearerStatsCalculator : public NrBearerStatsBase
      * Protocol type, by default RLC
      */
     std::string m_protocolType;
+    std::string m_resultsFolder; //!< The results folder path
     /**
      * Name of the file where the downlink PDCP statistics will be saved
      */

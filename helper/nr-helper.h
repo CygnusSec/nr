@@ -329,6 +329,15 @@ class NR_EXPORT NrHelper : public Object
     void AttachToGnb(const Ptr<NetDevice>& ueDevice, const Ptr<NetDevice>& gnbDevice);
 
     /**
+     * @brief Set the folder where trace output files will be stored
+     *
+     * This method must be called before enabling traces.
+     *
+     * @param resultsFolder path to the results folder
+     */
+    void SetResultsFolder(const std::string& resultsFolder);
+
+    /**
      * @brief Enables the following traces:
      * Transmitted/Received Control Messages
      * DL/UL Phy Traces
@@ -1171,6 +1180,8 @@ class NR_EXPORT NrHelper : public Object
 
     bool m_snrTest{false};
     bool m_fhEnabled{false};
+
+    std::string m_resultsFolder; //!< Folder where trace output files will be stored
 
     Ptr<NrPhyRxTrace> m_phyStats; //!< Pointer to the PhyRx stats
     Ptr<NrMacRxTrace> m_macStats; //!< Pointer to the MacRx stats

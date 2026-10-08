@@ -8,6 +8,17 @@ Tests
 *****
 To validate the implemented features, we have designed different tests.
 
+Trace results folder test
+=========================
+
+The system test ``nr-trace-results-folder`` validates that
+``NrHelper::SetResultsFolder`` redirects the standard NR trace files to a shared output folder.
+The test creates one gNB and one UE, sends downlink UDP traffic, and enables all standard traces.
+It verifies representative PHY, MAC control, MAC scheduling, RLC and PDCP files in a temporary
+test directory. Each checked file must contain a header and at least one data row.
+
+The complete details of the test are provided in
+https://cttc-lena.gitlab.io/nr/html/nr-trace-results-folder-test_8cc.html
 
 NR test for new NR frame structure and numerologies configuration
 =================================================================

@@ -15,11 +15,10 @@ NS_LOG_COMPONENT_DEFINE("NrMacSchedulingStats");
 
 NS_OBJECT_ENSURE_REGISTERED(NrMacSchedulingStats);
 
-NrMacSchedulingStats::NrMacSchedulingStats()
+NrMacSchedulingStats::NrMacSchedulingStats(const std::string& resultsFolder)
+    : m_resultsFolder(resultsFolder)
 {
     NS_LOG_FUNCTION(this);
-    SetDlOutputFilename(GetDlOutputFilename());
-    SetUlOutputFilename(GetUlOutputFilename());
 }
 
 NrMacSchedulingStats::~NrMacSchedulingStats()
@@ -64,10 +63,11 @@ NrMacSchedulingStats::SetUlOutputFilename(std::string outputFilename)
     {
         outUlFile.close();
     }
-    outUlFile.open(GetUlOutputFilename().c_str());
+    const std::string outputPath = m_resultsFolder + GetUlOutputFilename();
+    outUlFile.open(outputPath.c_str());
     if (!outUlFile.is_open())
     {
-        NS_LOG_ERROR("Can't open file " << GetUlOutputFilename().c_str());
+        NS_LOG_ERROR("Can't open file " << outputPath);
         return;
     }
     outUlFile << "% "
@@ -91,10 +91,11 @@ NrMacSchedulingStats::SetDlOutputFilename(std::string outputFilename)
     {
         outDlFile.close();
     }
-    outDlFile.open(GetDlOutputFilename().c_str());
+    const std::string outputPath = m_resultsFolder + GetDlOutputFilename();
+    outDlFile.open(outputPath.c_str());
     if (!outDlFile.is_open())
     {
-        NS_LOG_ERROR("Can't open file " << GetDlOutputFilename().c_str());
+        NS_LOG_ERROR("Can't open file " << outputPath);
         return;
     }
     outDlFile << "% "
@@ -117,7 +118,7 @@ NrMacSchedulingStats::DlScheduling(uint16_t cellId,
 {
     NS_LOG_FUNCTION(this << cellId << imsi << traceInfo.m_frameNum << traceInfo.m_subframeNum
                          << traceInfo.m_rnti << (uint32_t)traceInfo.m_mcs << traceInfo.m_tbSize);
-    NS_LOG_INFO("Write DL Mac Stats in " << GetDlOutputFilename().c_str());
+    NS_LOG_INFO("Write DL Mac Stats in " << m_resultsFolder + GetDlOutputFilename());
 
     outDlFile << Simulator::Now().GetSeconds() << "\t";
     outDlFile << (uint32_t)cellId << "\t";
@@ -143,7 +144,7 @@ NrMacSchedulingStats::UlScheduling(uint16_t cellId,
 {
     NS_LOG_FUNCTION(this << cellId << imsi << traceInfo.m_frameNum << traceInfo.m_subframeNum
                          << traceInfo.m_rnti << (uint32_t)traceInfo.m_mcs << traceInfo.m_tbSize);
-    NS_LOG_INFO("Write UL Mac Stats in " << GetUlOutputFilename().c_str());
+    NS_LOG_INFO("Write UL Mac Stats in " << m_resultsFolder + GetUlOutputFilename());
 
     outUlFile << Simulator::Now().GetSeconds() << "\t";
     outUlFile << (uint32_t)cellId << "\t";

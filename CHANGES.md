@@ -51,6 +51,8 @@ us a note on ns-developers mailing list.
 ## Changes from NR-v5.1 to v5.2
 
 ### New API:
+- Add ``NrHelper::SetResultsFolder()`` to configure one shared output folder for the standard PHY,
+  MAC control, MAC scheduling, RLC and PDCP trace files before traces are enabled.
 
 ### Changes to Existing API
 - Following the ns-3 spectrum change that passes beamforming vectors explicitly (ns-3 issue #1369), ``NYUSpectrumPropagationLossModel`` and ``DistanceBasedThreeGppSpectrumPropagationLossModel`` overrides of ``DoCalcRxPowerSpectralDensity()`` and ``GetLongTerm()`` take the two beamforming vectors as parameters, and callers of ``CalcRxPowerSpectralDensity()`` and ``DoCalcRxPowerSpectralDensity()`` now pass them (typically ``array->GetBeamformingVector()``) instead of relying on the arrays' current state.

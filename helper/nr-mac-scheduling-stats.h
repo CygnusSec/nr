@@ -38,8 +38,9 @@ class NR_EXPORT NrMacSchedulingStats : public NrStatsCalculator
   public:
     /**
      * Constructor
+     * @param resultsFolder folder where the output files will be stored
      */
-    NrMacSchedulingStats();
+    NrMacSchedulingStats(const std::string& resultsFolder = "");
 
     /**
      * Destructor
@@ -121,6 +122,8 @@ class NR_EXPORT NrMacSchedulingStats : public NrStatsCalculator
                                      NrSchedulingCallbackInfo traceInfo);
 
   private:
+    std::string m_resultsFolder; //!< Folder where the output files will be stored
+
     /**
      * DL MAC statistics file stream. When the filename
      * is changed, columns description are added. Then

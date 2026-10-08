@@ -1825,6 +1825,12 @@ NrHelper::ActivateDataRadioBearer(Ptr<NetDevice> ueDevice, NrQosFlow flow)
 }
 
 void
+NrHelper::SetResultsFolder(const std::string& resultsFolder)
+{
+    m_resultsFolder = resultsFolder;
+}
+
+void
 NrHelper::EnableTraces()
 {
     EnableDlDataPhyTraces();
@@ -1852,6 +1858,7 @@ NrHelper::GetPhyRxTrace()
     if (!m_phyStats)
     {
         m_phyStats = CreateObject<NrPhyRxTrace>();
+        m_phyStats->SetResultsFolder(m_resultsFolder);
     }
     return m_phyStats;
 }
@@ -1862,6 +1869,7 @@ NrHelper::GetMacRxTrace()
     if (!m_macStats)
     {
         m_macStats = CreateObject<NrMacRxTrace>();
+        m_macStats->SetResultsFolder(m_resultsFolder);
     }
     return m_macStats;
 }
@@ -1975,6 +1983,7 @@ NrHelper::EnableRlcSimpleTraces()
 {
     NS_LOG_FUNCTION(this);
     Ptr<NrBearerStatsSimple> rlcStats = CreateObject<NrBearerStatsSimple>("RLC");
+    rlcStats->SetResultsFolder(m_resultsFolder);
     m_radioBearerStatsConnectorSimpleTraces.EnableRlcStats(rlcStats);
 }
 
@@ -1983,6 +1992,7 @@ NrHelper::EnablePdcpSimpleTraces()
 {
     NS_LOG_FUNCTION(this);
     Ptr<NrBearerStatsSimple> pdcpStats = CreateObject<NrBearerStatsSimple>("PDCP");
+    pdcpStats->SetResultsFolder(m_resultsFolder);
     m_radioBearerStatsConnectorSimpleTraces.EnablePdcpStats(pdcpStats);
 }
 
@@ -1991,6 +2001,7 @@ NrHelper::EnableRlcE2eTraces()
 {
     NS_LOG_FUNCTION(this);
     Ptr<NrBearerStatsCalculator> rlcStats = CreateObject<NrBearerStatsCalculator>("RLC");
+    rlcStats->SetResultsFolder(m_resultsFolder);
     m_radioBearerStatsConnectorCalculator.EnableRlcStats(rlcStats);
 }
 
@@ -1999,6 +2010,7 @@ NrHelper::EnablePdcpE2eTraces()
 {
     NS_LOG_FUNCTION(this);
     Ptr<NrBearerStatsCalculator> pdcpStats = CreateObject<NrBearerStatsCalculator>("PDCP");
+    pdcpStats->SetResultsFolder(m_resultsFolder);
     m_radioBearerStatsConnectorCalculator.EnablePdcpStats(pdcpStats);
 }
 
@@ -2022,7 +2034,7 @@ NrHelper::EnableDlMacSchedTraces()
     NS_LOG_FUNCTION(this);
     if (!m_macSchedStats)
     {
-        m_macSchedStats = CreateObject<NrMacSchedulingStats>();
+        m_macSchedStats = CreateObject<NrMacSchedulingStats>(m_resultsFolder);
     }
     Config::Connect(
         "/NodeList/*/DeviceList/*/BandwidthPartMap/*/NrGnbMac/DlScheduling",
@@ -2035,7 +2047,7 @@ NrHelper::EnableUlMacSchedTraces()
     NS_LOG_FUNCTION(this);
     if (!m_macSchedStats)
     {
-        m_macSchedStats = CreateObject<NrMacSchedulingStats>();
+        m_macSchedStats = CreateObject<NrMacSchedulingStats>(m_resultsFolder);
     }
     Config::Connect(
         "/NodeList/*/DeviceList/*/BandwidthPartMap/*/NrGnbMac/UlScheduling",

@@ -20,6 +20,9 @@ Release NR-v5.2 (under development)
 
 New user-visible features
 -------------------------
+- Added ``NrHelper::SetResultsFolder()`` to redirect the standard PHY, MAC, scheduling, RLC and
+  PDCP trace files to one shared output folder. The ``nr-trace-results-folder`` system test covers
+  the new API.
 
 Bugs fixed
 ----------

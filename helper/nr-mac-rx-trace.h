@@ -24,6 +24,12 @@ class NR_EXPORT NrMacRxTrace : public Object
     static TypeId GetTypeId();
 
     /**
+     * @brief Set results folder
+     * @param resultsFolder string to be used as a path to results folder
+     */
+    void SetResultsFolder(const std::string& resultsFolder);
+
+    /**
      *  Trace sink for Gnb Mac Received Control Messages.
      *
      * @param [in] imsi
@@ -112,6 +118,8 @@ class NR_EXPORT NrMacRxTrace : public Object
                                           Ptr<const NrControlMessage> msg);
 
   private:
+    static std::string m_resultsFolder; //!< The results folder path
+
     static std::ofstream m_rxedGnbMacCtrlMsgsFile;
     static std::string m_rxedGnbMacCtrlMsgsFileName;
     static std::ofstream m_txedGnbMacCtrlMsgsFile;

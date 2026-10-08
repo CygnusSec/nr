@@ -84,6 +84,12 @@ NrBearerStatsCalculator::GetTypeId()
 }
 
 void
+NrBearerStatsCalculator::SetResultsFolder(const std::string& resultsFolder)
+{
+    m_resultsFolder = resultsFolder;
+}
+
+void
 NrBearerStatsCalculator::DoDispose()
 {
     NS_LOG_FUNCTION(this);
@@ -612,11 +618,11 @@ NrBearerStatsCalculator::GetUlOutputFilename()
 {
     if (m_protocolType == "RLC")
     {
-        return m_ulRlcOutputFilename;
+        return m_resultsFolder + m_ulRlcOutputFilename;
     }
     else
     {
-        return m_ulPdcpOutputFilename;
+        return m_resultsFolder + m_ulPdcpOutputFilename;
     }
 }
 
@@ -625,11 +631,11 @@ NrBearerStatsCalculator::GetDlOutputFilename()
 {
     if (m_protocolType == "RLC")
     {
-        return m_dlRlcOutputFilename;
+        return m_resultsFolder + m_dlRlcOutputFilename;
     }
     else
     {
-        return m_dlPdcpOutputFilename;
+        return m_resultsFolder + m_dlPdcpOutputFilename;
     }
 }
 
