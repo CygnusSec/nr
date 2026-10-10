@@ -20,6 +20,44 @@ else()
   set(eigen_tests)
 endif()
 
+# AI scheduler core. These classes only use the NotifyCb/NotifyCbMsg callback
+# abstraction, but they are only useful through a transport to a Python agent,
+# so they are built only when the ns3-gym (opengym) module or the ns3-ai (ai)
+# library is available. The transport-specific environments below bind to them:
+# the ns3-gym env (opengym) and the ns3-ai message-interface bridge (ai).
+set(ai_sched_transport_available
+    FALSE
+)
+if(opengym
+   IN_LIST
+   contrib_libs_to_build
+)
+  set(ai_sched_transport_available
+      TRUE
+  )
+endif()
+if(TARGET
+   ${libai}
+)
+  set(ai_sched_transport_available
+      TRUE
+  )
+endif()
+set(ai_sched_core_sources)
+set(ai_sched_core_headers)
+if(ai_sched_transport_available)
+  set(ai_sched_core_sources
+      model/nr-mac-scheduler-ofdma-ai.cc
+      model/nr-mac-scheduler-tdma-ai.cc
+      model/nr-mac-scheduler-ue-info-ai.cc
+  )
+  set(ai_sched_core_headers
+      model/nr-mac-scheduler-ofdma-ai.h
+      model/nr-mac-scheduler-tdma-ai.h
+      model/nr-mac-scheduler-ue-info-ai.h
+  )
+endif()
+
 set(opengym_sources)
 set(opengym_headers)
 set(opengym_tests)
@@ -30,15 +68,9 @@ if(opengym
 )
   set(opengym_sources
       model/nr-mac-scheduler-ai-ns3-gym-env.cc
-      model/nr-mac-scheduler-ofdma-ai.cc
-      model/nr-mac-scheduler-tdma-ai.cc
-      model/nr-mac-scheduler-ue-info-ai.cc
   )
   set(opengym_headers
       model/nr-mac-scheduler-ai-ns3-gym-env.h
-      model/nr-mac-scheduler-ofdma-ai.h
-      model/nr-mac-scheduler-tdma-ai.h
-      model/nr-mac-scheduler-ue-info-ai.h
   )
   set(opengym_tests
       test/nr-test-scheduler-ai.cc
@@ -50,6 +82,7 @@ endif()
 
 set(source_files
     ${eigen_sources}
+    ${ai_sched_core_sources}
     ${opengym_sources}
     helper/beamforming-helper-base.cc
     helper/cc-bwp-helper.cc
@@ -244,6 +277,7 @@ set(source_files
 )
 
 set(header_files
+    ${ai_sched_core_headers}
     ${opengym_headers}
     helper/beamforming-helper-base.h
     helper/cc-bwp-helper.h
