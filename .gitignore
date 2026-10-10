@@ -10,3 +10,6 @@ public/
 tutorial/build
 .idea
 .gitlab-ci-local
+.DS_Store
+__pycache__/
+examples/gsoc-nr-ai-sched/*.so
