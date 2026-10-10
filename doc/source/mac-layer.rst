@@ -420,6 +420,72 @@ the rewards of all active UEs, :math:`r` is the instantaneous achievable data ra
 the spectrum efficiency and the channel bandwidth, :math:`\gamma` is a configurable parameter, and :math:`R(\tau)`
 is the past average data rate of the UE.
 
+ns3-ai Message Interface
+------------------------
+As an alternative to ns3-gym, the ``NrMacSchedulerTdmaAi`` and ``NrMacSchedulerOfdmaAi``
+schedulers can exchange observations and actions with a Python agent through the
+ns3-ai Message Interface, which places fixed-layout structures in shared memory instead
+of serializing them with Protobuf and sending them over ZMQ. The ns3-gym path described
+above is unchanged, and both can be built in the same tree. The message-interface path is
+only built when the ``ai`` (ns3-ai) module is built.
+
+The ``NrMacSchedulerAiNs3MsgInterfaceEnv`` class is the shared-memory counterpart of
+``NrMacSchedulerAiNs3GymEnv``. It is connected to the scheduler through the
+``NotifyCbDlMsg`` attribute (or the ``SetNotifyCbDlMsg()`` method), which takes a
+``NrMacSchedulerUeInfoAi::NotifyCbMsg`` callback. This callback has the same parameters
+as ``NotifyCb`` plus the vector of active UEs, so that the environment can read the
+full per-UE and per-LC state of the scheduler, and not only the fields of the
+``UeObservation`` structure.
+
+At every assignment iteration, the environment writes one ``NrSchedulerObservation``
+structure per active UE, which contains the following fields:
+
+* ``rnti``
+* ``cqi``: the wideband CQI of the UE
+* ``avgTput``: the past average data rate of the UE (:math:`R(\tau)` above), in Mbps
+* ``potentialTput``: the instantaneous achievable data rate of the UE (:math:`r` above)
+* ``assignedBytes``: the transport block size, in bytes, of the resources assigned to the
+  UE so far in the slot being scheduled (0 before its first assignment in the slot)
+* ``numLcs`` and ``lc``: up to four active LCs (``MAX_LCS_PER_UE``), each described by
+  an ``NrSchedulerLcObservation`` structure with the ``lcId``, ``fiveQI``, ``priority``,
+  ``resourceType``, ``delayBudgetMs``, ``holDelay`` and ``bsr`` (the bytes in the RLC
+  transmission queue) fields
+
+The LCs of a UE are ordered from the most to the least urgent: GBR and DC-GBR LCs before
+non-GBR LCs, each group by ascending priority level, and LCs of equal priority by the
+ratio of the HOL delay to the PDB. When a UE has more than four active LCs, the most
+urgent ones are kept.
+
+The agent answers with one ``NrSchedulerAction`` structure (``rnti`` and ``weight``) per
+UE, which the environment applies as the weight by which the scheduler sorts the UEs.
+UEs that the agent leaves out get a weight of 1. The bytes assigned to a UE
+are then distributed among its LCs by the configured LC algorithm (see
+:ref:`LcAssignment`). The reward, if any, is computed by the agent from
+the observations, and the end of the simulation is signalled with the ns3-ai finish flag
+(``NotifySimulationEnd()``).
+
+The Python agent creates the shared-memory segment and launches the simulation. The
+pybind11 module that mirrors the structures, and the Python drivers, including a
+supervised-learning one, are part of the ``gsoc-nr-ai-sched`` example (see
+:ref:`Examples`). Since the structures are shared byte for byte with Python, their
+layout is checked by the ``nr-mac-scheduler-ai-msg-structs`` test suite.
+
+The current implementation has the following limitations:
+
+* Currently, only the downlink is supported. The observations are built from the
+  downlink state, so binding the environment to the uplink (``NotifyCbUlMsg``) would
+  give the agent downlink observations for an uplink decision.
+  We have opted for this design in order to ease the UL implementation in the future.
+* Currently, only a single BWP is supported. With several BWPs, and so several scheduler
+  instances, the scheduler attribute binds the same callback to all of them: the
+  assignment iterations of each instance become separate exchanges with the same agent,
+  and the weights are applied by the instance that asked for them. However, the
+  observations do not identify the BWP, so the agent cannot tell these exchanges apart.
+  The same holds for the scheduler instances of several gNBs, which the observations do
+  not identify either.
+* Only one environment can exist per process, since the ns3-ai message interface is a
+  process-wide singleton.
+
 Timing relations
 ================
 The 'NR' module supports flexible scheduling and DL HARQ Feedback timings in the

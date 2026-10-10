@@ -40,6 +40,20 @@ New user-visible features
   scenarios. It is disabled by default and is enabled through
   ``NrChannelHelper::AddFilters`` with ``NrChannelHelper::COEXISTENCE``. Covered
   by the ``nr-transmit-filter`` test suite.
+- Added the ns3-ai Message Interface as a second transport between the AI
+  (RL-based) MAC schedulers and a Python agent, next to ns3-gym, which is
+  unchanged. Observations and actions are fixed-layout structures in shared
+  memory, exchanged by the new ``NrMacSchedulerAiNs3MsgInterfaceEnv`` (downlink
+  only), which gets the full per-UE and per-LC scheduler state through the new
+  ``NotifyCbDlMsg`` scheduler attribute. Built only when the ``ai`` (ns3-ai)
+  module is built. Covered by the new ``nr-mac-scheduler-ai-msg-structs`` test
+  suite.
+- Added the ``gsoc-nr-ai-sched`` example, which runs the
+  ``gsoc-nr-rl-based-sched`` scenario over the ns3-ai Message Interface, with a
+  pybind11 module mirroring the structures and Python drivers: a simple
+  heuristic, Python ports of the QoS and PF scheduler metrics, and ``sl-mlp``, a
+  supervised-learning driver that trains a per-UE MLP on data recorded over the
+  interface and runs it in the scheduler loop.
 
 Bugs fixed
 ----------
