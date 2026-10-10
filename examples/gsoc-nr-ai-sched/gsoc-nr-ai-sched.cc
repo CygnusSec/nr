@@ -33,12 +33,16 @@
  * $ ./ns3 run gsoc-nr-ai-sched -- --ueLevelSchedulerType=PF                    # PF scheduler
  * @endcode
  *
- * AI runs must be launched by the companion Python driver, which creates
- * the shared memory, starts this program with --ueLevelSchedulerType=Ai,
- * and answers the observation/action handshakes with a backlog heuristic:
+ * AI runs must be launched by one of the companion Python drivers, which
+ * create the shared memory, start this program with
+ * --ueLevelSchedulerType=Ai, and answer the observation/action handshakes.
+ * gsoc-nr-ai-sched.py answers with a backlog heuristic, while the -qos and
+ * -pf drivers reimplement the built-in QoS and PF metrics in Python:
  *
  * \code{.unparsed}
  * $ cd contrib/nr/examples/gsoc-nr-ai-sched && python3 gsoc-nr-ai-sched.py
+ * $ cd contrib/nr/examples/gsoc-nr-ai-sched && python3 gsoc-nr-ai-sched-qos.py
+ * $ cd contrib/nr/examples/gsoc-nr-ai-sched && python3 gsoc-nr-ai-sched-pf.py
  * @endcode
  *
  * The example prints the end-to-end result of the QoS flows on-screen and
