@@ -13,3 +13,4 @@ tutorial/build
 .DS_Store
 __pycache__/
 examples/gsoc-nr-ai-sched/*.so
+examples/gsoc-nr-ai-sched/sl-mlp/out/

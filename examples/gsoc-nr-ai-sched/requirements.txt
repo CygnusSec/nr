@@ -17,3 +17,10 @@ pybind11>=2.12,<4
 # The drivers put ns3ai_utils on sys.path instead of installing it, so its own
 # dependency on psutil has to be declared here.
 psutil
+
+# sl-mlp/ (the per-UE MLP driver) only: recorded datasets, feature
+# aggregation and the scikit-learn MLP regressor.
+numpy
+pandas
+scipy
+scikit-learn
