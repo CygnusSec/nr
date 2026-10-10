@@ -80,10 +80,36 @@ if(opengym
   )
 endif()
 
+# ns3-ai message-interface bridge: built only when the ai library target exists.
+# ns3-all-enabled-modules lists requested modules, so it still contains ai when
+# contrib/ai skips itself (e.g. without pybind11), and linking -lai then fails.
+# contrib/ai is processed before contrib/nr, so its target is visible.
+set(ai_msg_sources)
+set(ai_msg_headers)
+set(ai_msg_tests)
+set(ai_msg_libraries)
+if(TARGET
+   ${libai}
+)
+  set(ai_msg_sources
+      model/nr-mac-scheduler-ai-ns3-msg-interface-env.cc
+  )
+  set(ai_msg_headers
+      model/nr-mac-scheduler-ai-ns3-msg-interface-env.h
+  )
+  set(ai_msg_tests
+      test/nr-mac-scheduler-ai-ns3-msg-interface-env-test-suite.cc
+  )
+  set(ai_msg_libraries
+      ${libai}
+  )
+endif()
+
 set(source_files
     ${eigen_sources}
     ${ai_sched_core_sources}
     ${opengym_sources}
+    ${ai_msg_sources}
     helper/beamforming-helper-base.cc
     helper/cc-bwp-helper.cc
     helper/file-scenario-helper.cc
@@ -279,6 +305,7 @@ set(source_files
 set(header_files
     ${ai_sched_core_headers}
     ${opengym_headers}
+    ${ai_msg_headers}
     helper/beamforming-helper-base.h
     helper/cc-bwp-helper.h
     helper/file-scenario-helper.h
@@ -502,6 +529,7 @@ set(header_files
 set(test_sources
     ${eigen_tests}
     ${opengym_tests}
+    ${ai_msg_tests}
     test/nr-amc-tb-size-test.cc
     test/nr-antenna-3gpp-model-conf.cc
     test/nr-cc-bwp-configuration.cc
@@ -674,6 +702,7 @@ build_lib(
     ${libcsma}
     ${libconfig-store}
     ${opengym_libraries}
+    ${ai_msg_libraries}
   TEST_SOURCES ${test_sources}
   GENERATE_EXPORT_HEADER
 )
