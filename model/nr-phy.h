@@ -397,6 +397,18 @@ class NR_EXPORT NrPhy : public Object
     static std::string GetPattern(const std::vector<LteNrTddSlotType>& pattern);
 
     /**
+     * @brief Parse a string representation of a pattern
+     *
+     * This is the inverse of GetPattern(). The slot types are separated by
+     * "|"; valid types are "DL", "UL", "F" and "S". An invalid type is a fatal
+     * error.
+     *
+     * @param pattern a string representation of the pattern, such as "DL|DL|F|UL|UL"
+     * @return the TDD pattern
+     */
+    static std::vector<LteNrTddSlotType> ParsePattern(const std::string& pattern);
+
+    /**
      * @brief Set power allocation type. There are currently supported two types:
      * one that distributes uniformly energy among all bandwidth (all RBs),
      * and another only over used or active RBs
