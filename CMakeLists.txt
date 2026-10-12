@@ -270,6 +270,7 @@ set(header_files
     helper/nr-point-to-point-epc-helper.h
     helper/nr-radio-environment-map-helper.h
     helper/nr-spectrum-value-helper.h
+    helper/nr-sqlite-stats-table.h
     helper/nr-stats-calculator.h
     helper/realistic-beamforming-helper.h
     helper/scenario-parameters.h
@@ -544,6 +545,7 @@ set(test_sources
     test/nr-test-sched-temporal-fairness.cc
     test/nr-test-sched.cc
     test/nr-test-sfnsf.cc
+    test/nr-test-sqlite-stats-table.cc
     test/nr-test-subband.cc
     test/nr-test-tdd-ul-dl-regression.cc
     test/nr-test-timings.cc
