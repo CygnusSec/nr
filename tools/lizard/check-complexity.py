@@ -62,13 +62,17 @@ from pathlib import Path
 # root of the nr module (the directory that contains model/, helper/, ...).
 SOURCE_DIRS = ["model", "helper", "utils"]
 
-# Third-party single-header libraries vendored under utils/. They are not nr
-# code and carry enormous (and irrelevant) complexity, so they are excluded
-# from every measurement. Patterns are matched by lizard's -x/--exclude option
+# Files that are not hand-written nr code: third-party single-header libraries
+# vendored under utils/, and generated data tables. They carry enormous (and
+# irrelevant) complexity or duplication, so they are excluded from every
+# measurement. Patterns are matched by lizard's -x/--exclude option
 # (shell-style globs).
 EXCLUDE_GLOBS = [
     "*nr-json.hpp",  # nlohmann/json, vendored
     "*termcolor.hpp",  # termcolor, vendored
+    # Error model lookup tables generated from link-level reference curves;
+    # their repeated numeric runs are reported as duplicate blocks.
+    "*-error-model-data.h",
 ]
 
 # Language restriction: only analyse C/C++ sources.
