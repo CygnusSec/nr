@@ -130,6 +130,31 @@ class NR_EXPORT NrMacSchedulerOfdmaAi : public NrMacSchedulerOfdmaQos
     void SetNotifyCbUl(NrMacSchedulerUeInfoAi::NotifyCb notifyCb);
 
     /**
+     * @brief Set the message-interface notify callback for downlink
+     * @param notifyCb The NotifyCbMsg callback function to be set
+     *
+     * Parallel to SetNotifyCbDl, but for the ns3-ai message-interface bridge:
+     * the callback also receives the active-UE vector. Also activates the DL
+     * AI path.
+     */
+    void SetNotifyCbDlMsg(NrMacSchedulerUeInfoAi::NotifyCbMsg notifyCb);
+
+    /**
+     * @brief Set the message-interface notify callback for uplink
+     * @param notifyCb The NotifyCbMsg callback function to be set
+     *
+     * Parallel to SetNotifyCbUl, but for the ns3-ai message-interface bridge.
+     * Also activates the UL AI path.
+     *
+     * @note The uplink is currently not supported by
+     * NrMacSchedulerAiNs3MsgInterfaceEnv, due to an LC limitation: the
+     * environment builds downlink observations, and CalculateUlWeight() asserts
+     * on any active UL LC that is not also an active DL LC. Bind the
+     * environment through SetNotifyCbDlMsg() only.
+     */
+    void SetNotifyCbUlMsg(NrMacSchedulerUeInfoAi::NotifyCbMsg notifyCb);
+
+    /**
      * @brief Get UE observations for downlink
      * @param ueVector A vector containing pointers to active UEs and their corresponding buffer
      * requests
@@ -220,5 +245,9 @@ class NR_EXPORT NrMacSchedulerOfdmaAi : public NrMacSchedulerOfdmaQos
     NrMacSchedulerUeInfoAi::NotifyCb m_notifyCbDl; //!< Notify callback function for downlink
     NrMacSchedulerUeInfoAi::NotifyCb m_notifyCbUl; //!< Notify callback function for uplink
     uint16_t m_numerology{0};                      //!< Numerology
+    NrMacSchedulerUeInfoAi::NotifyCbMsg
+        m_notifyCbDlMsg; //!< Message-interface notify callback for downlink (additive)
+    NrMacSchedulerUeInfoAi::NotifyCbMsg
+        m_notifyCbUlMsg; //!< Message-interface notify callback for uplink (additive)
 };
 } // namespace ns3

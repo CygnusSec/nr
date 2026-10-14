@@ -20,6 +20,44 @@ else()
   set(eigen_tests)
 endif()
 
+# AI scheduler core. These classes only use the NotifyCb/NotifyCbMsg callback
+# abstraction, but they are only useful through a transport to a Python agent,
+# so they are built only when the ns3-gym (opengym) module or the ns3-ai (ai)
+# library is available. The transport-specific environments below bind to them:
+# the ns3-gym env (opengym) and the ns3-ai message-interface bridge (ai).
+set(ai_sched_transport_available
+    FALSE
+)
+if(opengym
+   IN_LIST
+   contrib_libs_to_build
+)
+  set(ai_sched_transport_available
+      TRUE
+  )
+endif()
+if(TARGET
+   ${libai}
+)
+  set(ai_sched_transport_available
+      TRUE
+  )
+endif()
+set(ai_sched_core_sources)
+set(ai_sched_core_headers)
+if(ai_sched_transport_available)
+  set(ai_sched_core_sources
+      model/nr-mac-scheduler-ofdma-ai.cc
+      model/nr-mac-scheduler-tdma-ai.cc
+      model/nr-mac-scheduler-ue-info-ai.cc
+  )
+  set(ai_sched_core_headers
+      model/nr-mac-scheduler-ofdma-ai.h
+      model/nr-mac-scheduler-tdma-ai.h
+      model/nr-mac-scheduler-ue-info-ai.h
+  )
+endif()
+
 set(opengym_sources)
 set(opengym_headers)
 set(opengym_tests)
@@ -30,15 +68,9 @@ if(opengym
 )
   set(opengym_sources
       model/nr-mac-scheduler-ai-ns3-gym-env.cc
-      model/nr-mac-scheduler-ofdma-ai.cc
-      model/nr-mac-scheduler-tdma-ai.cc
-      model/nr-mac-scheduler-ue-info-ai.cc
   )
   set(opengym_headers
       model/nr-mac-scheduler-ai-ns3-gym-env.h
-      model/nr-mac-scheduler-ofdma-ai.h
-      model/nr-mac-scheduler-tdma-ai.h
-      model/nr-mac-scheduler-ue-info-ai.h
   )
   set(opengym_tests
       test/nr-test-scheduler-ai.cc
@@ -48,9 +80,36 @@ if(opengym
   )
 endif()
 
+# ns3-ai message-interface bridge: built only when the ai library target exists.
+# ns3-all-enabled-modules lists requested modules, so it still contains ai when
+# contrib/ai skips itself (e.g. without pybind11), and linking -lai then fails.
+# contrib/ai is processed before contrib/nr, so its target is visible.
+set(ai_msg_sources)
+set(ai_msg_headers)
+set(ai_msg_tests)
+set(ai_msg_libraries)
+if(TARGET
+   ${libai}
+)
+  set(ai_msg_sources
+      model/nr-mac-scheduler-ai-ns3-msg-interface-env.cc
+  )
+  set(ai_msg_headers
+      model/nr-mac-scheduler-ai-ns3-msg-interface-env.h
+  )
+  set(ai_msg_tests
+      test/nr-mac-scheduler-ai-ns3-msg-interface-env-test-suite.cc
+  )
+  set(ai_msg_libraries
+      ${libai}
+  )
+endif()
+
 set(source_files
     ${eigen_sources}
+    ${ai_sched_core_sources}
     ${opengym_sources}
+    ${ai_msg_sources}
     helper/beamforming-helper-base.cc
     helper/cc-bwp-helper.cc
     helper/file-scenario-helper.cc
@@ -244,7 +303,9 @@ set(source_files
 )
 
 set(header_files
+    ${ai_sched_core_headers}
     ${opengym_headers}
+    ${ai_msg_headers}
     helper/beamforming-helper-base.h
     helper/cc-bwp-helper.h
     helper/file-scenario-helper.h
@@ -353,6 +414,7 @@ set(header_files
     model/nr-mac-pdu-info.h
     model/nr-mac-sap.h
     model/nr-mac-sched-sap.h
+    model/nr-mac-scheduler-ai-msg-structs.h
     model/nr-mac-scheduler-cqi-management.h
     model/nr-mac-scheduler-harq-rr.h
     model/nr-mac-scheduler-lc-alg.h
@@ -467,6 +529,7 @@ set(header_files
 set(test_sources
     ${eigen_tests}
     ${opengym_tests}
+    ${ai_msg_tests}
     test/nr-amc-tb-size-test.cc
     test/nr-antenna-3gpp-model-conf.cc
     test/nr-cc-bwp-configuration.cc
@@ -478,6 +541,7 @@ set(test_sources
     test/nr-epc-gnb-relayed-tag-test.cc
     test/nr-ideal-beamforming-test.cc
     test/nr-lte-pattern-generation.cc
+    test/nr-mac-scheduler-ai-msg-structs-test-suite.cc
     test/nr-mac-short-bsr-ce-test.cc
     test/nr-multipanel-test.cc
     test/nr-phy-patterns.cc
@@ -640,6 +704,7 @@ build_lib(
     ${libcsma}
     ${libconfig-store}
     ${opengym_libraries}
+    ${ai_msg_libraries}
   TEST_SOURCES ${test_sources}
   GENERATE_EXPORT_HEADER
 )

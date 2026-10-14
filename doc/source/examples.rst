@@ -598,6 +598,136 @@ The script runs the example with the PPO model under the ``Ns3Env`` environment.
 iteration, the model is trained with the collected data from the simulation and send the
 selected actions to the simulator through the ``Ns3Env`` environment.
 
+gsoc-nr-ai-sched
+================
+
+The ``gsoc-nr-ai-sched`` directory contains a program that drives the RL-based
+schedulers (see :ref:`RLScheduler`) through the ns3-ai Message Interface, which
+exchanges the observations and the actions over shared memory instead of the
+ns3-gym (ZMQ and Protobuf) interface. The scenario is the one of
+``gsoc-nr-rl-based-sched``, reproduced so that the results obtained with the two
+interfaces are directly comparable: a single-cell scenario in which one UE has a
+single flow with NON-GBR traffic (5QI=80), while the second UE has multiple flows
+with NON-GBR traffic (5QI=80) and delay-critical (DC)-GBR traffic (5QI=87).
+
+As in ``gsoc-nr-rl-based-sched``, users can compare the performance of the
+RL-based schedulers with other schedulers, such as the QoS schedulers (see
+:ref:`QosSchedulers`) set up with either LC QoS Assignment (see
+:ref:`LcAssignment`) or LC RR assignment, by configuring the
+``ueLevelSchedulerType`` parameter. The number of UEs, the numerology, the
+central frequency, the bandwidth, the total Tx power, the scheduler type (TDMA or
+OFDMA) and the priority traffic scenario (saturation or medium-load) can also be
+configured from the command line.
+
+To enable the RL-based scheduler, the ns3-ai module must be installed and the
+``ueLevelSchedulerType`` parameter must be set to ``Ai``. In that case the program
+is not run directly: it is launched by one of the Python scripts described below,
+which create the shared-memory segment, start the program and answer every
+observation with one weight per UE. The scripts import the pybind11 module
+``ns3ai_nr_sched_py``, built from ``gsoc-nr-ai-sched_py.cc``, which mirrors the
+observation and action structures; ``examples/gsoc-nr-ai-sched/setup.rst``
+describes how to build and verify it.
+
+gsoc-nr-ai-sched.py
+###################
+
+Simple script for testing the ``gsoc-nr-ai-sched`` example. The script runs the
+example with a backlog heuristic, weighting each UE by the sum of its bearer
+buffer sizes; ``--constant`` answers every exchange with the same weight (1.0)
+for every UE instead, so that the agent expresses no preference between UEs. It
+plays the same role for the message interface that ``rl-sched-gym-env-intro.py``
+plays for the ns3-gym interface: a minimal driver that closes the
+observation/action loop without a learned policy.
+
+gsoc-nr-ai-sched-qos.py
+#######################
+
+Script that mimics the behavior of the QoS scheduler
+(``NrMacSchedulerUeInfoQos::CalculateDlWeight``) in Python, on top of the
+observations received through the message interface. The weight of a UE is the
+sum, over its active logical channels, of
+``(100 - priority) * potentialTput**alpha / max(1e-9, avgTput)``, scaled by the
+delay budget factor applied to the DC-GBR bearers. Every input is taken from the
+observation. The results are close to, but not identical with, those of a run
+configured with ``ueLevelSchedulerType`` set to ``Qos``, since the AI schedulers
+replace the QoS average throughput (``avgTput``) with the per-slot average used
+by DRILL-Q (``NrMacSchedulerUeInfoAi::UpdateDlAiMetric``).
+
+gsoc-nr-ai-sched-pf.py
+######################
+
+Script that mimics the behavior of the Proportional Fair scheduler
+(``NrMacSchedulerUeInfoPF::CompareUeWeightsDl``) in Python, computing the weight
+of a UE as ``potentialTput**alpha / max(1e-9, avgTput)``. It is the same
+experiment as ``gsoc-nr-ai-sched-qos.py``, one level simpler, since the QoS
+weight is this metric summed over the bearers of the UE and scaled by the
+priority and the delay budget factor, and its results differ from those of a
+run with ``ueLevelSchedulerType`` set to ``PF`` for the same reason.
+
+sl-mlp
+######
+
+The ``sl-mlp`` directory contains a supervised-learning driver: a per-UE
+multilayer perceptron (MLP) that learns a UE-level QoS-aware Proportional Fair
+weight and then schedules the ``gsoc-nr-ai-sched`` example in its place. At
+every exchange the per-LC observations of each UE are aggregated into nine
+per-UE features (average and potential throughput, head-of-line delay, assigned
+bytes, number of LCs, urgency, priority, buffer size and bearer importance),
+and the UE is labelled with
+
+``log(sum_importance * max(potentialTput, 1) / max(avgTput, 1) * (1 + urgency_max))``
+
+where ``sum_importance`` is the sum over the UE's LCs of
+``(100 - priority) / 100`` and ``urgency_max`` is the largest
+``holDelay / delayBudget`` among them, taken over all the LCs of the UE whatever
+their resource type, non-GBR LCs included, each against the delay budget of its
+own 5QI. The urgency term is a smooth replacement for the delay budget factor of
+the QoS scheduler, which applies to DC-GBR LCs only (GBR and non-GBR LCs get a
+factor of 1) and diverges as the head-of-line delay approaches the budget. The
+scheduler only uses the order of the weights within an exchange, so the label
+formula can itself be run as a policy; it is the reference the MLP's ranking
+agreement is measured against, not a bound on its throughput or delay.
+
+The directory contains the following scripts:
+
+* ``run_live.py`` runs the simulation with the label formula
+  (``--policy rule``) or with a trained model (``--policy mlp``) answering
+  every exchange. With ``--dataset`` it records the stored features and the
+  label of every UE to a ``.npz`` file, and with ``--epsilon`` that share of
+  the exchanges is answered with random weights, so the recording also covers
+  states the formula alone would not visit. ``--collect`` selects this
+  recording setup and, without ``--ueNum`` and ``--simSeed``, records every
+  training and test recording. The FlowMonitor summary is written to
+  ``out/flowmon/<simTag>`` and the run summary to ``out/logs/<simTag>.log``,
+  with ``simTag`` derived from the policy, the number of UEs and the seed
+  unless it is given.
+* ``ue_mlp.py`` trains the MLP (scikit-learn ``MLPRegressor``) on the
+  recordings and reports the regression error and the ranking agreement with
+  the label (top-1 pick, pairwise order and the share of the best UE weight
+  obtained). Training and test data are split by recording, never inside one,
+  since consecutive exchanges are near-copies of each other. The
+  hyperparameters are fixed by default; ``--nIter`` runs a random search with
+  leave-one-recording-out cross-validation instead.
+* ``make_ue_dataset.py`` defines the per-UE features and the label, and can
+  export a recording to CSV for inspection outside ns-3.
+* ``sl_mlp_common.py`` holds the stored feature map, the dataset loader and
+  the ns3-ai session helpers shared by the scripts.
+
+The full pipeline, run from the ``sl-mlp`` directory with the interpreter the
+bindings were built against, records 2, 4 and 8 UEs with the formula, each on
+seeds 1 and 2 for training and on seed 3 for testing, trains the model, and
+then evaluates it on unseen seeds:
+
+.. sourcecode:: bash
+
+    $ python3 run_live.py --collect
+    $ python3 ue_mlp.py
+    $ python3 run_live.py --ueNum 4 --simSeed 101
+
+The scripts need numpy, pandas, scipy and scikit-learn in addition to the
+requirements of the bindings; all of them are listed in
+``examples/gsoc-nr-ai-sched/requirements.txt``.
+
 cttc-nr-mimo-demo.cc
 =====================
 The program ``examples/cttc-nr-mimo-demo`` is an example that shows how to setup and
