@@ -1722,6 +1722,7 @@ NrHelper::AssignStreams(NetDeviceContainer c, int64_t stream)
                 currentStream +=
                     DoAssignStreamsToChannelObjects(nrUe->GetPhy(bwp)->GetSpectrumPhy(),
                                                     currentStream);
+                currentStream += nrUe->GetPhy(bwp)->AssignStreams(currentStream);
             }
         }
     }
