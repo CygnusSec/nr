@@ -301,6 +301,21 @@ NrMacSchedulerUeInfo::GetNumRbPerRbg() const
 }
 
 void
+NrMacSchedulerUeInfo::SetSrsPeriodicityAndOffset(uint32_t periodicity, uint32_t offset)
+{
+    m_srsPeriodicity = periodicity;
+    m_srsOffset = offset;
+    for (auto& resourceSet : m_srsConfig.m_resourceSets)
+    {
+        for (auto& resource : resourceSet.m_resources)
+        {
+            resource.m_periodicity = periodicity;
+            resource.m_offset = offset;
+        }
+    }
+}
+
+void
 NrMacSchedulerUeInfo::ReleaseLC(uint8_t lcid)
 {
     for (auto lcgIt = m_dlLCG.begin(); lcgIt != m_dlLCG.end(); lcgIt++)

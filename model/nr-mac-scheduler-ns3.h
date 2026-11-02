@@ -524,6 +524,34 @@ class NR_EXPORT NrMacSchedulerNs3 : public NrMacScheduler
     uint8_t GetSrsCtrlSyms() const;
 
     /**
+     * @brief Configure the SRS resources assigned to every UE
+     *
+     * The string contains one entry per SRS resource, separated by '|'. Each entry
+     * has the format "startPosition:panelId[:nrofSymbols]", and the resource
+     * identifier is the position of the entry in the list (starting from 0).
+     * The startPosition counts the symbols from the end of the slot, so the first
+     * symbol of the resource is l0 = nSymbPerSlot - 1 - startPosition (TS 38.211,
+     * Sec. 6.4.1.4.1). nrofSymbols defaults to 1.
+     *
+     * For example, "4:0|1:1" configures resource 0 on panel 0 at symbol 9 and
+     * resource 1 on panel 1 at symbol 12 of a 14-symbol slot. All the resources of a UE
+     * share the periodicity and the offset assigned by the SRS algorithm, so they are
+     * transmitted sequentially in the same slot.
+     *
+     * An empty string (default) configures a single resource, not tied to any panel,
+     * that spans the last SrsSymbols symbols before the UL CTRL region.
+     *
+     * @param resources the SRS resources
+     */
+    void SetSrsResources(const std::string& resources);
+
+    /**
+     * @brief Get the configured SRS resources
+     * @return the SRS resources, in the format described in SetSrsResources
+     */
+    std::string GetSrsResources() const;
+
+    /**
      * @brief Set if the UL slots are allowed for SRS transmission (if True, UL
      * and F slots may carry SRS, if False, SRS are transmitted only in F slots)
      * @param v the value
@@ -915,7 +943,30 @@ class NR_EXPORT NrMacSchedulerNs3 : public NrMacScheduler
                          const SfnSf& ulSfn,
                          SlotAllocInfo* allocInfo,
                          LteNrTddSlotType type);
-    uint8_t DoScheduleSrs(PointInFTPlane* spoint, SlotAllocInfo* allocInfo);
+    /**
+     * @brief Schedule the SRS resources that are due in the current SRS-capable slot
+     *
+     * Each SRS resource is placed at its startPosition, and each of its symbols is
+     * signaled with a dedicated SRS DCI that carries the resource identifier and
+     * the associated UE panel. The data region is moved before the first symbol used
+     * by SRS, so that the symbols between two resources are left empty, e.g., as a
+     * guard for the UE panel switch.
+     *
+     * @param spoint the starting point; at the exit, it points to the first SRS symbol
+     * @param allocInfo the slot allocation, to which the SRS DCIs are added
+     * @param ulSymAvail the number of UL symbols available for SRS and data
+     * @return the number of symbols reserved for SRS, including gaps between resources
+     */
+    uint8_t DoScheduleSrs(PointInFTPlane* spoint, SlotAllocInfo* allocInfo, uint8_t ulSymAvail);
+    /**
+     * @brief Create the SRS configuration of a newly added UE
+     *
+     * The resources follow the SrsResources attribute. Their periodicity and offset
+     * are set afterwards, with NrMacSchedulerUeInfo::SetSrsPeriodicityAndOffset.
+     *
+     * @return the SRS configuration
+     */
+    NrSrsConfig CreateSrsConfig() const;
     /**
      * @brief Log the UEs with pending downlink signaling traffic.
      * @param activeDlUe active DL UEs grouped by beam.
@@ -1150,12 +1201,13 @@ class NR_EXPORT NrMacSchedulerNs3 : public NrMacScheduler
      */
     std::vector<uint16_t> m_msg3RetxList;
 
-    uint16_t m_bandwidth{0};         //!< Bandwidth in number of RBG
-    uint8_t m_dlCtrlSymbols{0};      //!< DL ctrl symbols (attribute)
-    uint8_t m_ulCtrlSymbols{0};      //!< UL ctrl symbols (attribute)
-    uint8_t m_srsCtrlSymbols{0};     //!< SRS symbols (attribute)
-    bool m_enableSrsInUlSlots{true}; //!< SRS allowed in UL slots (attribute)
-    bool m_enableSrsInFSlots{true};  //!< SRS allowed in F slots (attribute)
+    uint16_t m_bandwidth{0};                   //!< Bandwidth in number of RBG
+    uint8_t m_dlCtrlSymbols{0};                //!< DL ctrl symbols (attribute)
+    uint8_t m_ulCtrlSymbols{0};                //!< UL ctrl symbols (attribute)
+    uint8_t m_srsCtrlSymbols{0};               //!< SRS symbols (attribute)
+    std::vector<NrSrsResource> m_srsResources; //!< SRS resources of each UE (attribute)
+    bool m_enableSrsInUlSlots{true};           //!< SRS allowed in UL slots (attribute)
+    bool m_enableSrsInFSlots{true};            //!< SRS allowed in F slots (attribute)
 
     std::vector<bool> m_dlNotchedRbgsMask; //!< The mask of notched (blank) RBGs for the DL
     std::vector<bool> m_ulNotchedRbgsMask; //!< The mask of notched (blank) RBGs for the UL

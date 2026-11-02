@@ -674,6 +674,8 @@ NrInitialAssociation::SetUeActivePanel(int8_t panelIndex) const
     auto phy = ueDev->GetPhy(0);
     auto spectrumPhy = phy->GetSpectrumPhy();
     spectrumPhy->SetActivePanel(panelIndex);
+    // After (re)association, DL and UL use the same panel
+    spectrumPhy->SetActiveUlPanel(std::nullopt);
 }
 
 uint8_t

@@ -10,6 +10,8 @@ if(${ENABLE_EIGEN})
       test/nr-test-csi.cc
       test/nr-test-ri-pmi.cc
       test/nr-test-ul-mimo-cqi-wiring.cc
+      test/nr-test-ul-mimo.cc
+      test/nr-test-ul-mimo-multi-panel.cc
   )
 else()
   message(

@@ -975,9 +975,28 @@ class NR_EXPORT NrHelper : public Object
         double downtiltAngle{0.0};   ///<  Downtilt angle in radians
     };
 
-    /// @brief parameters for the search of optimal rank and precoding matrix indicator (RI, PMI)
+    /**
+     * @brief parameters for the search of optimal rank and precoding matrix indicator (RI, PMI)
+     *
+     * The same structure configures downlink and uplink MIMO, selected with #direction:
+     *  - Direction::DL (default): the UE searches the DL rank/PMI on the CSI-RS or PDSCH
+     *    channel and reports them (RI/PMI/CQI) to the gNB.
+     *  - Direction::UL: the gNB searches the UL rank/TPMI on the SRS or PUSCH channel and
+     *    signals them to the UE in the UL DCI. The UL precoder is wideband (one TPMI for the
+     *    whole allocation, as in TS 38.212 Sec. 7.3.1.1.2), so subbandSize and
+     *    downsamplingTechnique are ignored for the uplink.
+     *
+     * Call NrHelper::SetupMimoPmi() once per direction to enable both.
+     */
     struct NR_EXPORT MimoPmiParams
     {
+        /// @brief Link direction configured by a MimoPmiParams
+        enum class Direction : uint8_t
+        {
+            DL, ///< Downlink: RI/PMI searched by the UE (CSI feedback)
+            UL, ///< Uplink: rank/TPMI searched by the gNB from the SRS/PUSCH channel
+        };
+
         std::string pmSearchMethod{"ns3::NrPmSearchFull"}; ///< Precoding matrix search algorithm
         std::string fullSearchCb{"ns3::NrCbTwoPort"}; ///< Codebook when using full-search algorithm
         uint8_t rankLimit{UINT8_MAX}; ///< Limit maximum MIMO rank to model limited UE capabilities.
@@ -985,8 +1004,12 @@ class NR_EXPORT NrHelper : public Object
         double rankThreshold{0.0};
         /// Select technique that determines ranks in non-exhaustive search.
         std::string rankTechnique{"Sasaoka"};
-        uint8_t subbandSize{1}; ///< Number of PRBs per subband for downsampling
-        std::string downsamplingTechnique{"FirstPRB"}; ///< Sub-band compression technique
+        uint8_t subbandSize{1}; ///< Number of PRBs per subband for downsampling (DL only)
+        std::string downsamplingTechnique{"FirstPRB"}; ///< Sub-band compression technique (DL only)
+        Direction direction{Direction::DL};            ///< Link direction to configure
+        /// SRS resources of each UE (UL only), in the format of the scheduler attribute
+        /// SrsResources, e.g., "4:0|1:1" for a two-panel UE. Empty: one SRS resource.
+        std::string srsResources{""};
     };
 
     /// @brief Parameters for initial attachment association
@@ -1024,9 +1047,43 @@ class NR_EXPORT NrHelper : public Object
     /// @param ap the struct with antenna parameters
     void SetupUeAntennas(const AntennaParams& ap);
 
-    /// @brief Set parameters for PMI search in MIMO operation
-    /// @param mp the struct with MIMO PMI parameters
+    /// @brief Set TypeId of the uplink precoding matrix search algorithm (run at the gNB)
+    /// @param typeId Class TypeId
+    void SetUlPmSearchTypeId(const TypeId& typeId);
+
+    /// @brief Set attribute of the uplink precoding matrix search algorithm (run at the gNB)
+    /// @param name attribute to set
+    /// @param value value of the attribute
+    void SetUlPmSearchAttribute(const std::string& name, const AttributeValue& value);
+
+    /**
+     * @brief Enable MIMO in one link direction and set the parameters of its PMI search
+     *
+     * With mp.direction == DL (the default), this enables the MIMO CSI feedback (sets
+     * CsiFeedbackFlags to CQI_PDSCH_MIMO if it is still CQI_PDSCH_SISO) and configures the
+     * PMI search of the UEs. With mp.direction == UL, this enables uplink SU-MIMO
+     * (EnableUlMimo), configures the PMI search of the gNB for the uplink, and sets the SRS
+     * resources of the UEs (mp.srsResources). Call it once per direction, before installing
+     * the devices. Both ends need phased-array antennas with more than one port for rank > 1.
+     *
+     * @param mp the struct with MIMO PMI parameters
+     */
     void SetupMimoPmi(const MimoPmiParams& mp);
+
+    /**
+     * @brief Override the PMI search parameters of some UEs
+     *
+     * The UEs in ueDevs use mp instead of the parameters given to SetupMimoPmi() for the
+     * direction mp.direction. In 3GPP terms this models per-UE configuration and
+     * capabilities, e.g., PUSCH-Config maxRank (rankLimit). MIMO must already be enabled in
+     * that direction with SetupMimoPmi(). Call it after InstallUeDevice() and before
+     * attaching the UEs. Per-UE SRS resources are not supported yet: mp.srsResources must be
+     * empty.
+     *
+     * @param ueDevs the UE devices to configure
+     * @param mp the struct with MIMO PMI parameters for these UEs
+     */
+    void SetupUeMimoPmi(const NetDeviceContainer& ueDevs, const MimoPmiParams& mp);
 
     /// @brief Set parameters for max RSRP based Initial Association
     /// @param params the struct with initial association parameters
@@ -1092,6 +1149,20 @@ class NR_EXPORT NrHelper : public Object
     uint8_t m_csiFeedbackFlags{
         CQI_PDSCH_SISO}; //!< CSI feedback flags that indicate whether for CSI feedback is used
                          //!< CSI-RS, CSI-IM, PDSCH MIMO, or only PDSCH SISO.
+    bool m_enableUlMimo{false};        //!< Enable uplink SU-MIMO (rank > 1 PUSCH). Off by default.
+    ObjectFactory m_ulPmSearchFactory; //!< Factory for the UL precoding matrix search (gNB)
+    /// Per-UE (IMSI) factories overriding m_pmSearchFactory, see SetupUeMimoPmi()
+    std::map<uint64_t, ObjectFactory> m_dlPmSearchFactoryPerUe;
+    /// Per-UE (IMSI) factories overriding m_ulPmSearchFactory, see SetupUeMimoPmi()
+    std::map<uint64_t, ObjectFactory> m_ulPmSearchFactoryPerUe;
+    std::set<uint64_t> m_registeredImsis; //!< IMSIs of the UEs already attached to a gNB
+    bool m_ulSubbandSizeSet{false};       //!< SubbandSize of the UL PMI search set by the user
+    /**
+     * @brief Configure a PMI search factory from a MimoPmiParams
+     * @param factory the factory to configure
+     * @param mp the MIMO PMI parameters
+     */
+    static void ConfigurePmSearchFactory(ObjectFactory& factory, const MimoPmiParams& mp);
     /**
      * Assign a fixed random variable stream number to the channel and propagation
      * objects. This function will save the objects to which it has assigned stream

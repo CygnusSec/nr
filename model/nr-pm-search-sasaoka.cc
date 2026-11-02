@@ -4,6 +4,8 @@
 
 #include "nr-pm-search-sasaoka.h"
 
+#include <limits>
+
 namespace ns3
 {
 
@@ -40,6 +42,9 @@ NrPmSearchSasaoka::FindOptSubbandPrecoding(const NrIntfNormChanMat& sbNormChanMa
     auto numSubbands = sbNormChanMat.GetNumPages();
     std::vector<std::tuple<uint8_t, double, ComplexMatrixArray>> maxI2s(numSubbands);
 
+    // Wideband PMI only: the single i2 with the highest mutual information over all subbands
+    auto wbOptMi = -std::numeric_limits<double>::infinity();
+    auto wbOptI2 = size_t{0};
     for (auto i2 = size_t{0}; i2 < numI2; i2++)
     {
         // Get band precoding matrix
@@ -52,6 +57,21 @@ NrPmSearchSasaoka::FindOptSubbandPrecoding(const NrIntfNormChanMat& sbNormChanMa
         auto det = (ComplexMatrixArray::IdentityMatrix(m_periodMaxRank, numSubbands) +
                     extendedPrecMat.HermitianTranspose() * Hcorr * extendedPrecMat)
                        .Determinant();
+
+        if (m_widebandPmi)
+        {
+            auto wbMi = 0.0;
+            for (auto subband = size_t{0}; subband < numSubbands; subband++)
+            {
+                wbMi += log2(std::max(0.0, std::abs(det(subband))));
+            }
+            if (wbMi > wbOptMi)
+            {
+                wbOptMi = wbMi;
+                wbOptI2 = i2;
+            }
+            continue;
+        }
 
         // Filter the best subband precoding matrices
         // that produce the highest mutual information for each band
@@ -67,6 +87,16 @@ NrPmSearchSasaoka::FindOptSubbandPrecoding(const NrIntfNormChanMat& sbNormChanMa
             }
         }
     }
+    if (m_widebandPmi)
+    {
+        auto res = Create<NrPmSearchFull::PrecMatParams>();
+        res->perfMetric = wbOptMi;
+        res->wbPmi = i1;
+        res->sbPrecMat = cb->GetBasePrecMat(i1, wbOptI2).MakeNCopies(numSubbands);
+        res->sbPmis = std::vector<size_t>(numSubbands, wbOptI2);
+        return res;
+    }
+
     // Now that we have all the best band I2s for a given I1, we assemble
     // the W1*W2 matrix
     std::vector<ComplexMatrixArray> pages(numSubbands);

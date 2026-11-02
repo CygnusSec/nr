@@ -205,6 +205,11 @@ NrGnbPhy::GetTypeId()
                 "Resource Block used for data: SfnSf, symbol, RB PHY map, bwp ID, cell ID",
                 MakeTraceSourceAccessor(&NrGnbPhy::m_rbStatistics),
                 "ns3::NrGnbPhy::RBStatsTracedCallback")
+            .AddTraceSource("UlSriSelected",
+                            "SRS resource selected for the PUSCH of a UE, among its measured "
+                            "SRS resources: cell ID, RNTI, SRI, rank, expected TB size",
+                            MakeTraceSourceAccessor(&NrGnbPhy::m_ulSriSelectedTrace),
+                            "ns3::NrGnbPhy::UlSriSelectedTracedCallback")
             .AddAttribute("TestDropRachPreambles",
                           "Attribute is meant to emulate control channel loss of RACH preambles",
                           BooleanValue(false),
@@ -1957,6 +1962,9 @@ NrGnbPhy::GenerateDataCqiReport(const SpectrumValue& sinr)
     // populated
     ulcqi.m_sfnSf = m_currentSlot;
     ulcqi.m_symStart = m_currSymStart;
+    // Attach the latest per-UE UL MIMO feedback (rank + precoder) computed from the
+    // PUSCH channel estimate in PuschMimoReceived. Empty unless UL MIMO is enabled.
+    ulcqi.m_ulMimoInfo = m_ulMimoFeedback;
     SpectrumValue newSinr = sinr;
     m_ulSinrTrace(0, newSinr, newSinr);
     m_phySapUser->UlCqiReport(ulcqi);
@@ -2016,9 +2024,226 @@ NrGnbPhy::GenerateMimoDataCqiReport(const std::vector<MimoSinrChunk>& mimoChunks
 }
 
 void
+NrGnbPhy::SetUlPmSearchCreator(uint64_t imsi, std::function<Ptr<NrPmSearch>()> creator)
+{
+    NS_LOG_FUNCTION(this << imsi);
+    m_ulPmSearchCreators[imsi] = std::move(creator);
+}
+
+bool
+NrGnbPhy::IsUlMimoEnabled() const
+{
+    return !m_ulPmSearchCreators.empty();
+}
+
+void
+NrGnbPhy::PuschMimoReceived(const std::vector<MimoSignalChunk>& puschMimoChunks)
+{
+    NS_LOG_FUNCTION(this);
+    if (m_ulPmSearchCreators.empty())
+    {
+        return;
+    }
+
+    // Group the received channel chunks by the transmitting UE's RNTI. In OFDMA UL
+    // different UEs occupy different RBs (and thus see different channels), so the
+    // precoding-matrix search must be run separately per UE.
+    std::map<uint16_t, std::vector<MimoSignalChunk>> chunksPerRnti;
+    for (const auto& chunk : puschMimoChunks)
+    {
+        if (chunk.rnti != 0 && chunk.cellId == GetCellId())
+        {
+            chunksPerRnti[chunk.rnti].push_back(chunk);
+        }
+    }
+
+    for (auto& [rnti, chunks] : chunksPerRnti)
+    {
+        // A UE that sounds multiple SRS resources (e.g., one per panel) gets its UL
+        // rank, precoder, and SRI from the SRS measurements (see ProcessSrsMeasurement):
+        // the PUSCH only probes the channel of the panel in use.
+        auto itSrs = m_srsFeedback.find(rnti);
+        if (itSrs != m_srsFeedback.end() && itSrs->second.size() > 1)
+        {
+            continue;
+        }
+
+        // Use a dedicated NrPmSearch per UE (per RNTI), mirroring the DL where each
+        // NrUePhy owns its own search. The RI/PMI state is per-UE, so a lazily created
+        // per-RNTI instance keeps each UE's precoding cache independent (and allows
+        // incremental WB/SB PMI updates in the future). Create it on first PUSCH from
+        // this UE, once its RNTI is known.
+        auto& pmSearch = m_ulPmSearchPerRnti[rnti];
+        if (!pmSearch)
+        {
+            pmSearch = CreateUlPmSearch(rnti);
+            if (!pmSearch)
+            {
+                continue;
+            }
+        }
+
+        auto cqi = RunUlPmSearch(pmSearch, chunks);
+        if (cqi)
+        {
+            m_ulMimoFeedback[rnti] = UlMimoInfo{.m_rank = cqi->m_rank,
+                                                .m_mcs = cqi->m_mcs,
+                                                .m_wbCqi = cqi->m_wbCqi,
+                                                .m_optPrecMat = cqi->m_optPrecMat,
+                                                .m_tpmi = cqi->m_tpmi};
+            NS_LOG_DEBUG("Computed UL rank " << static_cast<uint32_t>(cqi->m_rank) << " for RNTI "
+                                             << rnti);
+        }
+    }
+}
+
+void
+NrGnbPhy::SrsMimoReceived(const std::vector<MimoSignalChunk>& srsMimoChunks)
+{
+    NS_LOG_FUNCTION(this);
+    if (m_ulPmSearchCreators.empty())
+    {
+        return;
+    }
+    // The SRS is a control frame: its chunks do not carry the RNTI. The UE and the SRS
+    // resource are identified by the SRS message, which is delivered right after the
+    // end of the reception.
+    m_srsMimoChunks = srsMimoChunks;
+}
+
+void
+NrGnbPhy::ProcessSrsMeasurement(uint16_t rnti, uint8_t resourceId)
+{
+    NS_LOG_FUNCTION(this << rnti << +resourceId);
+
+    auto chunks = std::move(m_srsMimoChunks);
+    m_srsMimoChunks.clear();
+    if (chunks.empty() || m_ueAttachedRnti.find(rnti) == m_ueAttachedRnti.end())
+    {
+        return;
+    }
+
+    // Each SRS resource is transmitted with its own panel, so it has its own
+    // precoding-matrix search, which keeps the RI/PMI state of each panel separate
+    auto& pmSearch = m_ulSrsPmSearch[{rnti, resourceId}];
+    if (!pmSearch)
+    {
+        pmSearch = CreateUlPmSearch(rnti);
+        if (!pmSearch)
+        {
+            m_ulSrsPmSearch.erase({rnti, resourceId});
+            return;
+        }
+    }
+
+    // 1) Evaluate the channel of this SRS resource: best rank and TPMI
+    auto cqi = RunUlPmSearch(pmSearch, chunks);
+    if (!cqi)
+    {
+        return;
+    }
+    NS_LOG_DEBUG("RNTI " << rnti << " SRS resource " << +resourceId << ": rank " << +cqi->m_rank
+                         << " MCS " << +cqi->m_mcs << " expected TB size " << cqi->m_tbSize);
+
+    auto& feedbackPerResource = m_srsFeedback[rnti];
+    feedbackPerResource[resourceId] = *cqi;
+    if (feedbackPerResource.size() < 2)
+    {
+        // Nothing to select yet: keep the PUSCH-based feedback
+        return;
+    }
+
+    // 2) Select the best SRS resource: the one supporting the largest TB with its best
+    // rank and precoder. In case of a tie, the lowest resource ID is kept.
+    auto best = feedbackPerResource.begin();
+    for (auto it = feedbackPerResource.begin(); it != feedbackPerResource.end(); ++it)
+    {
+        if (it->second.m_tbSize > best->second.m_tbSize)
+        {
+            best = it;
+        }
+    }
+    const auto& [sri, bestCqi] = *best;
+
+    // 3) Indicate the selected resource (SRI), with its rank and precoder (TPMI)
+    m_ulMimoFeedback[rnti] = UlMimoInfo{.m_rank = bestCqi.m_rank,
+                                        .m_mcs = bestCqi.m_mcs,
+                                        .m_wbCqi = bestCqi.m_wbCqi,
+                                        .m_optPrecMat = bestCqi.m_optPrecMat,
+                                        .m_sri = sri,
+                                        .m_tpmi = bestCqi.m_tpmi};
+    NS_LOG_DEBUG("RNTI " << rnti << " selected SRI " << +sri << " with UL rank "
+                         << +bestCqi.m_rank);
+    m_ulSriSelectedTrace(GetCellId(),
+                         rnti,
+                         sri,
+                         bestCqi.m_rank,
+                         static_cast<uint32_t>(bestCqi.m_tbSize));
+}
+
+Ptr<NrPmSearch>
+NrGnbPhy::CreateUlPmSearch(uint16_t rnti) const
+{
+    // RNTIs are assigned after helper attachment. Resolve the measured RNTI back to
+    // the registered UE so that each UE uses a search configured for its own TX ports.
+    for (const auto& ueDev : m_deviceMap)
+    {
+        auto uePhy = DynamicCast<NrUePhy>(ueDev->GetPhy(GetBwpId()));
+        if (uePhy && uePhy->GetRnti() == rnti)
+        {
+            auto creator = m_ulPmSearchCreators.find(ueDev->GetImsi());
+            if (creator != m_ulPmSearchCreators.end())
+            {
+                return creator->second();
+            }
+            break;
+        }
+    }
+    NS_LOG_WARN("No UL MIMO configuration found for RNTI " << rnti);
+    return nullptr;
+}
+
+std::optional<PmCqiInfo>
+NrGnbPhy::RunUlPmSearch(const Ptr<NrPmSearch>& pmSearch, const std::vector<MimoSignalChunk>& chunks)
+{
+    // Build the UL MIMO signal (channel + interference covariance) for this UE and
+    // run the precoding-matrix search. The gNB is the receiver and the UE the
+    // transmitter, so the returned precoder has dimensions nUePorts * rank * nRbs,
+    // exactly what the UE needs to precode its PUSCH.
+    auto ulSignal = NrMimoSignal(chunks);
+    if (ulSignal.m_chanMat.GetSize() == 0)
+    {
+        return std::nullopt;
+    }
+    auto cqi = pmSearch->CreateCqiFeedbackMimo(ulSignal, NrPmSearch::PmiUpdate(true, true));
+    if (!cqi.m_optPrecMat || cqi.m_rank == 0)
+    {
+        return std::nullopt;
+    }
+    const auto& precMat = *cqi.m_optPrecMat;
+    NS_ABORT_MSG_IF(precMat.GetNumRows() != ulSignal.m_chanMat.GetNumCols(),
+                    "UL precoder row count must equal the number of UE TX ports");
+    NS_ABORT_MSG_IF(precMat.GetNumCols() != cqi.m_rank,
+                    "UL precoder column count must equal the selected rank");
+    NS_ABORT_MSG_IF(precMat.GetNumPages() != ulSignal.m_chanMat.GetNumPages(),
+                    "UL precoder and channel must cover the same number of RBs");
+    NS_ABORT_MSG_IF(cqi.m_rank >
+                        std::min(ulSignal.m_chanMat.GetNumRows(), ulSignal.m_chanMat.GetNumCols()),
+                    "UL rank exceeds the channel dimensions");
+    return cqi;
+}
+
+void
 NrGnbPhy::PhyCtrlMessagesReceived(const Ptr<NrControlMessage>& msg)
 {
     NS_LOG_FUNCTION(this);
+
+    if (msg->GetMessageType() == NrControlMessage::SRS)
+    {
+        // The SRS channel has just been stored by SrsMimoReceived (if UL MIMO is enabled)
+        auto srsMsg = DynamicCast<NrSrsMessage>(msg);
+        ProcessSrsMeasurement(srsMsg->GetRNTI(), srsMsg->GetSrsResourceId());
+    }
 
     if (msg->GetMessageType() == NrControlMessage::DL_CQI)
     {
@@ -2100,6 +2325,11 @@ NrGnbPhy::DoRemoveUe(uint16_t rnti)
     if (it != m_ueAttachedRnti.end())
     {
         m_ueAttachedRnti.erase(it);
+        m_ulPmSearchPerRnti.erase(rnti);
+        m_ulMimoFeedback.erase(rnti);
+        m_srsFeedback.erase(rnti);
+        std::erase_if(m_ulSrsPmSearch,
+                      [rnti](const auto& entry) { return entry.first.first == rnti; });
         ClearRntiSlotAllocInfo(rnti);
     }
     else

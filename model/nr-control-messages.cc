@@ -315,6 +315,30 @@ NrSrsMessage::NrSrsMessage()
     SetMessageType(NrControlMessage::SRS);
 }
 
+void
+NrSrsMessage::SetSrsResourceId(uint8_t resourceId)
+{
+    m_srsResourceId = resourceId;
+}
+
+uint8_t
+NrSrsMessage::GetSrsResourceId() const
+{
+    return m_srsResourceId;
+}
+
+void
+NrSrsMessage::SetRNTI(uint16_t rnti)
+{
+    m_rnti = rnti;
+}
+
+uint16_t
+NrSrsMessage::GetRNTI() const
+{
+    return m_rnti;
+}
+
 std::ostream&
 operator<<(std::ostream& os, const LteNrTddSlotType& item)
 {

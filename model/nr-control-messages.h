@@ -514,13 +514,40 @@ class NR_EXPORT NrSrsMessage : public NrControlMessage
 {
   public:
     /**
-     * @brief NrDlHarqFeedbackMessage constructor
+     * @brief NrSrsMessage constructor
      */
     NrSrsMessage();
     /**
-     * @brief ~NrDlHarqFeedbackMessage
+     * @brief ~NrSrsMessage
      */
     ~NrSrsMessage() override = default;
+    /**
+     * @brief Set the identifier of the transmitted SRS resource
+     * @param resourceId the SRS resource identifier
+     */
+    void SetSrsResourceId(uint8_t resourceId);
+
+    /**
+     * @brief Get the identifier of the transmitted SRS resource
+     * @return the SRS resource identifier
+     */
+    uint8_t GetSrsResourceId() const;
+
+    /**
+     * @brief Set the RNTI of the UE that transmits the SRS
+     * @param rnti the RNTI
+     */
+    void SetRNTI(uint16_t rnti);
+
+    /**
+     * @brief Get the RNTI of the UE that transmits the SRS
+     * @return the RNTI
+     */
+    uint16_t GetRNTI() const;
+
+  private:
+    uint8_t m_srsResourceId{0}; //!< Identifier of the transmitted SRS resource
+    uint16_t m_rnti{0};         //!< RNTI of the UE that transmits the SRS
 };
 
 NR_EXPORT std::ostream& operator<<(std::ostream& os, const LteNrTddSlotType& item);

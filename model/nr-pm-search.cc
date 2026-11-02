@@ -61,6 +61,16 @@ NrPmSearch::GetTypeId()
                                 "RandomPRB",
                                 DownsamplingTechnique::AveragePRB,
                                 "AveragePRB"))
+            .AddAttribute("WidebandPmi",
+                          "Select a single precoder (one i2 value) for the whole bandwidth "
+                          "instead of one per subband, i.e., wideband PMI only. Used for the "
+                          "uplink, where the TPMI of the UL DCI is wideband (TS 38.212 "
+                          "Sec. 7.3.1.1.2). When enabled, the 3GPP CSI subband-size check "
+                          "(EnforceSubbandSize) does not apply, as SubbandSize then only sets "
+                          "the granularity used to evaluate the precoders.",
+                          BooleanValue(false),
+                          MakeBooleanAccessor(&NrPmSearch::m_widebandPmi),
+                          MakeBooleanChecker())
             .AddAttribute("SubbandCqiClamping",
                           "Clamp sub-band CQI range to wideband CQI [-1,+2], according to 3GPP "
                           "2-bit information overhead limit",
@@ -82,18 +92,30 @@ NrPmSearch::SetAmc(Ptr<const NrAmc> amc)
 }
 
 void
+NrPmSearch::SetTxParams(const TxPortConfig& txConfig)
+{
+    m_nGnbPorts = txConfig.GetNumPorts();
+    m_isGnbDualPol = txConfig.isDualPol;
+    m_nGnbHPorts = txConfig.numHPorts;
+    m_nGnbVPorts = txConfig.numVPorts;
+}
+
+void
+NrPmSearch::SetNumRxPorts(size_t numRxPorts)
+{
+    m_nRxPorts = numRxPorts;
+}
+
+void
 NrPmSearch::SetGnbParams(bool isDualPol, size_t numHPorts, size_t numVPorts)
 {
-    m_nGnbPorts = isDualPol ? 2 * numHPorts * numVPorts : numHPorts * numVPorts;
-    m_isGnbDualPol = isDualPol;
-    m_nGnbHPorts = numHPorts;
-    m_nGnbVPorts = numVPorts;
+    SetTxParams({.isDualPol = isDualPol, .numHPorts = numHPorts, .numVPorts = numVPorts});
 }
 
 void
 NrPmSearch::SetUeParams(size_t numTotalPorts)
 {
-    m_nRxPorts = numTotalPorts;
+    SetNumRxPorts(numTotalPorts);
 }
 
 void
@@ -108,6 +130,28 @@ NrPmSearch::GetSubbandSize() const
     return m_subbandSize;
 }
 
+size_t
+NrPmSearch::GetMinSubbandSize(size_t numPrbs)
+{
+    if (numPrbs < 24)
+    {
+        return 1;
+    }
+    if (numPrbs <= 72)
+    {
+        return 4;
+    }
+    if (numPrbs <= 144)
+    {
+        return 8;
+    }
+    if (numPrbs <= 275)
+    {
+        return 16;
+    }
+    return 32;
+}
+
 NrIntfNormChanMat
 NrPmSearch::SubbandDownsampling(const NrIntfNormChanMat& channelMatrix)
 {
@@ -115,7 +159,8 @@ NrPmSearch::SubbandDownsampling(const NrIntfNormChanMat& channelMatrix)
 
     // Check if subband size is allowed for bandwidth
     // 3GPP TS 38.214 Table 5.2.1.4-2
-    if (m_enforceSubbandSize)
+    // Not applicable with wideband PMI: the precoder is the same in all subbands
+    if (m_enforceSubbandSize && !m_widebandPmi)
     {
         if (prbs < 24)
         {

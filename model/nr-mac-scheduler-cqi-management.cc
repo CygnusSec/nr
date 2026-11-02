@@ -78,6 +78,33 @@ NrMacSchedulerCQIManagement::UlSBCQIReported(
     // MCS updated inside the function; crappy API... but we can't fix everything
     ueInfo->m_ulCqi.m_wbCqi = GetAmcUl()->CreateCqiFeedbackSiso(specVals, ueInfo->m_ulMcs);
     NS_LOG_DEBUG("Calculated MCS for RNTI " << ueInfo->m_rnti << " is " << ueInfo->m_ulMcs);
+
+    // Uplink SU-MIMO: if the gNB computed a UL rank/precoder for this UE (from the
+    // SRS/PUSCH channel estimate, see NrGnbPhy::PuschMimoReceived), apply it here.
+    // This mirrors the DL path in DlCqiReported() where m_dlRank/m_dlPrecMats are set
+    // from the UE-reported RI/PMI. When UL MIMO is disabled or the antennas are not
+    // phased arrays, the map is empty and the UE keeps the default rank 1.
+    auto itMimo = params.m_ulMimoInfo.find(ueInfo->m_rnti);
+    if (itMimo != params.m_ulMimoInfo.end() && itMimo->second.m_optPrecMat)
+    {
+        NS_ASSERT(itMimo->second.m_rank > 0);
+        ueInfo->m_ulRank = itMimo->second.m_rank;
+        ueInfo->m_ulPrecMats = itMimo->second.m_optPrecMat;
+        // With multiple SRS resources, the precoder refers to the selected resource (panel)
+        ueInfo->m_ulSri = itMimo->second.m_sri;
+        // The codebook index of the precoder, signalled in the UL DCI
+        ueInfo->m_ulTpmi = itMimo->second.m_tpmi;
+        // For rank > 1 the per-layer SINR (and hence the achievable MCS) differs from the
+        // single-stream SISO estimate computed above. Use the rank-aware MCS/CQI from the
+        // precoding search so the UL link adaptation matches the multi-layer transmission.
+        if (itMimo->second.m_rank > 1)
+        {
+            ueInfo->m_ulMcs = itMimo->second.m_mcs;
+            ueInfo->m_ulCqi.m_wbCqi = itMimo->second.m_wbCqi;
+        }
+        NS_LOG_DEBUG("Set UL rank for RNTI " << ueInfo->m_rnti << " to "
+                                             << static_cast<uint32_t>(ueInfo->m_ulRank));
+    }
 }
 
 void
@@ -235,6 +262,10 @@ NrMacSchedulerCQIManagement::RefreshUlCqiMaps(
             ue->m_ulCqi.m_wbCqi = 1; // lowest value for trying a transmission
             ue->m_ulCqi.m_cqiType = NrMacSchedulerUeInfo::CqiInfo::WB;
             ue->m_ulMcs = GetStartMcsUl();
+            ue->m_ulRank = 1;
+            ue->m_ulPrecMats = nullptr;
+            ue->m_ulSri.reset();
+            ue->m_ulTpmi.reset();
         }
         else
         {

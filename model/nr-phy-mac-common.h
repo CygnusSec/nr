@@ -20,6 +20,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -101,6 +102,62 @@ enum CsiFeedbackFlag : uint8_t
     CQI_CSI_RS = 0x02,     //!< Initialize CSI feedback to use CSI-RS
     CQI_CSI_IM = 0x04,     //!< Initialize CSI feedback to use CSI-IM if PDSCH not available
     CQI_PDSCH_SISO = 0x08  //!< Initialize CSI feedback using SISO PDSCH
+};
+
+/**
+ * @ingroup utils
+ * @brief One SRS resource of a UE, modeled after SRS-Resource in TS 38.331.
+ *
+ * Each resource has its own identity, timing (periodicity and slot offset), position inside
+ * the slot (startPosition and number of symbols) and is associated with one UE antenna panel.
+ * Configuring several resources per UE allows the gNB to sound every panel separately and to
+ * select, through the SRS resource indicator (SRI), the panel used for PUSCH.
+ *
+ * The periodicity and the offset are expressed in SRS-capable slots, as counted by
+ * the scheduler (see NrMacSchedulerNs3::DoScheduleSrs), and are assigned by the SRS
+ * allocation algorithm (NrMacSchedulerSrs).
+ */
+struct NR_EXPORT NrSrsResource
+{
+    /// Value of m_panelId meaning that the resource is not tied to a panel, i.e., the UE
+    /// sounds with the panel that is currently active.
+    static constexpr uint8_t ANY_PANEL{UINT8_MAX};
+
+    uint8_t m_resourceId{0};      //!< srs-ResourceId
+    uint32_t m_periodicity{0};    //!< Periodicity, in SRS-capable slots
+    uint32_t m_offset{0};         //!< Slot offset, in SRS-capable slots
+    uint8_t m_startPosition{0};   //!< Symbols from the end of the slot: l0 = nSymb - 1 - start
+    uint8_t m_nrofSymbols{1};     //!< Number of consecutive SRS symbols
+    uint8_t m_panelId{ANY_PANEL}; //!< UE antenna panel used to transmit this resource
+
+    /**
+     * @brief Get the first symbol (l0) occupied by the resource in the slot
+     * @param symbolsPerSlot number of OFDM symbols per slot
+     * @return the index of the first symbol of the resource
+     */
+    uint8_t GetFirstSymbol(uint8_t symbolsPerSlot) const
+    {
+        return symbolsPerSlot - 1 - m_startPosition;
+    }
+};
+
+/**
+ * @ingroup utils
+ * @brief A set of SRS resources, modeled after SRS-ResourceSet in TS 38.331.
+ */
+struct NR_EXPORT NrSrsResourceSet
+{
+    uint8_t m_resourceSetId{0};             //!< srs-ResourceSetId
+    std::vector<NrSrsResource> m_resources; //!< Resources of the set
+};
+
+/**
+ * @ingroup utils
+ * @brief The SRS configuration of a UE, modeled after SRS-Config in TS 38.331.
+ */
+struct NR_EXPORT NrSrsConfig
+{
+    std::vector<NrSrsResourceSet> m_resourceSets; //!< Configured SRS resource sets
 };
 
 /**
@@ -219,7 +276,11 @@ struct NR_EXPORT DciInfoElementTdma
           m_bwpIndex(o.m_bwpIndex),
           m_harqProcess(o.m_harqProcess),
           m_rbgBitmask(o.m_rbgBitmask),
-          m_tpc(o.m_tpc)
+          m_tpc(o.m_tpc),
+          m_srsResourceId(o.m_srsResourceId),
+          m_srsPanelId(o.m_srsPanelId),
+          m_sri(o.m_sri),
+          m_ulTpmi(o.m_ulTpmi)
     {
     }
 
@@ -248,7 +309,11 @@ struct NR_EXPORT DciInfoElementTdma
           m_bwpIndex(o.m_bwpIndex),
           m_harqProcess(o.m_harqProcess),
           m_rbgBitmask(rbgBitmask),
-          m_tpc(o.m_tpc)
+          m_tpc(o.m_tpc),
+          m_srsResourceId(o.m_srsResourceId),
+          m_srsPanelId(o.m_srsPanelId),
+          m_sri(o.m_sri),
+          m_ulTpmi(o.m_ulTpmi)
     {
     }
 
@@ -271,7 +336,11 @@ struct NR_EXPORT DciInfoElementTdma
           m_bwpIndex(o.m_bwpIndex),
           m_harqProcess(o.m_harqProcess),
           m_rbgBitmask(o.m_rbgBitmask),
-          m_tpc(o.m_tpc)
+          m_tpc(o.m_tpc),
+          m_srsResourceId(o.m_srsResourceId),
+          m_srsPanelId(o.m_srsPanelId),
+          m_sri(o.m_sri),
+          m_ulTpmi(o.m_ulTpmi)
     {
     }
 
@@ -290,6 +359,16 @@ struct NR_EXPORT DciInfoElementTdma
     uint8_t m_harqProcess{0};         //!< HARQ process id
     std::vector<bool> m_rbgBitmask{}; //!< RBG mask: 0 if the RBG is not used, 1 otherwise
     const uint8_t m_tpc{0};           //!< Tx power control command
+    uint8_t m_srsResourceId{0};       //!< SRS DCI: identifier of the SRS resource to be transmitted
+    uint8_t m_srsPanelId{NrSrsResource::ANY_PANEL}; //!< SRS DCI: UE panel of the SRS resource
+    std::optional<uint8_t> m_sri{}; //!< UL DATA DCI: SRS resource indicator (SRI), selecting the
+                                    //!< SRS resource (and thus the UE panel) used for the PUSCH
+    /// UL DATA DCI: transmitted precoding matrix indicator (TPMI). Together with m_rank it
+    /// identifies the wideband UL precoder: the codebook entry TPMI = i1 * N_i2 + i2. This is
+    /// the precoder index signalled to the UE, unlike the DL, where the PMI is reported by the
+    /// UE and the DCI carries no precoder index. m_precMats holds the corresponding matrix.
+    /// Empty when the grant has no codebook precoder (rank-1 default, or a non-wideband search).
+    std::optional<uint16_t> m_ulTpmi{};
 };
 
 /**
@@ -459,6 +538,9 @@ struct NR_EXPORT PmCqiInfo
     Ptr<const ComplexMatrixArray> m_optPrecMat{};  ///< Precoding matrix for each RB
     DlCqiInfo::DlCqiType m_cqiType{DlCqiInfo::WB}; ///< CQI type (WB or SB)
     size_t m_tbSize{}; //!< Expected TB size when allocating all resources
+    /// Transmitted precoding matrix indicator: index of the wideband codebook entry for
+    /// m_rank, TPMI = i1 * N_i2 + i2. Set only by the searches with WidebandPmi (uplink).
+    std::optional<uint16_t> m_tpmi{};
 };
 
 /**
@@ -478,6 +560,27 @@ struct NR_EXPORT UlCqiInfo
         PUCCH_2,
         PRACH
     } m_type;
+};
+
+/**
+ * @ingroup utils
+ * @brief Uplink MIMO feedback (rank indicator and precoding matrix) for a single UE.
+ *
+ * This is the uplink counterpart of the DL rank/precoder carried in DlCqiInfo
+ * (m_ri / m_optPrecMat). It is computed at the gNB from the SRS/PUSCH channel
+ * estimate (see NrGnbPhy::PuschMimoReceived) and delivered to the scheduler
+ * alongside the UL CQI so that NrMacSchedulerCQIManagement::UlSBCQIReported can
+ * set the per-UE UL rank and precoding matrix used to build the UL DCI.
+ */
+struct NR_EXPORT UlMimoInfo
+{
+    uint8_t m_rank{1};                            //!< UL rank (number of MIMO layers)
+    uint8_t m_mcs{0};                             //!< Rank-aware UL MCS from the precoding search
+    uint8_t m_wbCqi{0};                           //!< Rank-aware UL wideband CQI
+    Ptr<const ComplexMatrixArray> m_optPrecMat{}; //!< UL precoding matrix (nUePorts * rank * nRbs)
+    std::optional<uint8_t> m_sri{};   //!< SRS resource indicator; set only when the feedback was
+                                      //!< selected among multiple measured SRS resources
+    std::optional<uint16_t> m_tpmi{}; //!< TPMI of m_optPrecMat for m_rank (see PmCqiInfo)
 };
 
 /**

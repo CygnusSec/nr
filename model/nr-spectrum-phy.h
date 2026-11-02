@@ -21,6 +21,7 @@
 #include "ns3/traced-callback.h"
 
 #include <functional>
+#include <optional>
 
 namespace ns3
 {
@@ -457,9 +458,55 @@ class NR_EXPORT NrSpectrumPhy : public SpectrumPhy
 
     /**
      * @brief Set the active antenna panel to this NrSpectrumPhy,
+     *
+     * The active panel is used for the downlink. It is also used for the uplink,
+     * unless a separate uplink panel is set with SetActiveUlPanel().
+     *
      * @param panelIndex Index of active panel of this NrSpectrumPhy
      */
     void SetActivePanel(const uint8_t panelIndex);
+
+    /**
+     * @brief Get the active antenna panel, i.e., the downlink panel
+     * @return the index of the active panel
+     */
+    uint8_t GetActivePanel() const;
+
+    /**
+     * @brief Set a separate active panel for the uplink transmissions of a UE
+     *
+     * Models separate DL and UL beam indication (TS 38.331 unifiedTCI-StateType
+     * "separate"), e.g., when the UL is moved to another panel because of a maximum
+     * permissible exposure limit. The UE PHY uses this panel for PUCCH, for SRS
+     * resources without an associated panel, and for PUSCH grants without an SRI.
+     * The downlink keeps using the panel set with SetActivePanel(). Setting a new
+     * active panel does not change an uplink panel set to an index, even if it equals
+     * the active panel; std::nullopt makes the uplink follow the active panel again.
+     * The UE goes back to std::nullopt on initial association and when its PHY is
+     * reset (handover, radio link failure, cell reselection).
+     *
+     * @param panelIndex index of the uplink panel, or std::nullopt to use the active
+     *                   panel for both directions (the default)
+     */
+    void SetActiveUlPanel(std::optional<uint8_t> panelIndex);
+
+    /**
+     * @brief Get the panel used for the uplink transmissions of a UE
+     * @return the uplink panel if set, otherwise the active panel
+     */
+    uint8_t GetActiveUlPanel() const;
+
+    /**
+     * @brief Temporarily make another antenna panel the active one
+     *
+     * Used by a multi-panel UE to transmit an SRS resource or a PUSCH with the panel
+     * associated with it, while only one panel is active at a time. While the override
+     * is set, GetAntenna() and GetBeamManager() refer to the overriding panel; the
+     * panel configured with SetActivePanel() is restored when the override is cleared.
+     *
+     * @param panelIndex index of the panel to use, or std::nullopt to clear the override
+     */
+    void SetPanelOverride(std::optional<uint8_t> panelIndex);
     /**
      * @brief Returns spectrum channel object to which is attached this spectrum phy instance
      */
@@ -563,6 +610,12 @@ class NR_EXPORT NrSpectrumPhy : public SpectrumPhy
      * @param p the DATA chunk processor
      */
     void AddDataMimoChunkProcessor(const Ptr<NrMimoChunkProcessor>& p);
+
+    /**
+     * @brief Connect a MIMO chunk processor with the SRS interference object (only gNB)
+     * @param p the SRS MIMO chunk processor
+     */
+    void AddSrsMimoChunkProcessor(const Ptr<NrMimoChunkProcessor>& p);
 
     /**
      * @brief Connect CSI-RS chunk processor with the corresponding CSI-RS interference object
@@ -920,8 +973,16 @@ class NR_EXPORT NrSpectrumPhy : public SpectrumPhy
     double m_dlDataPathloss = 0; // DL data pathloss calculated in StartRx, and used in trace in
                                  // EndRxData, i.e., when ProcessReceivedPacketBurst is called
     bool m_isGnb = false;
-    uint8_t m_numPanels{1};        //!< Number of panels in this spectrum
-    uint8_t m_activePanelIndex{0}; //!< Active panel's index
+    uint8_t m_numPanels{1};                      //!< Number of panels in this spectrum
+    uint8_t m_activePanelIndex{0};               //!< Active panel's index (DL, and UL by default)
+    std::optional<uint8_t> m_activeUlPanelIndex; //!< Separate UL panel, if any
+    std::optional<uint8_t> m_panelOverride; //!< Panel temporarily used instead of the active one
+
+    /**
+     * @brief Get the index of the panel currently in use
+     * @return the overriding panel, if any, otherwise the active panel
+     */
+    uint8_t GetPanelInUse() const;
 };
 
 } // namespace ns3

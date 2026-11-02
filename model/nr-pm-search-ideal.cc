@@ -30,6 +30,10 @@ NrPmSearchIdeal::CreateCqiFeedbackMimo(const NrMimoSignal& rxSignalRb, PmiUpdate
     NS_ASSERT_MSG(nRows == m_nRxPorts, "Channel mat has {} rows but UE has {} ports");
     NS_ASSERT_MSG(nCols == m_nGnbPorts, "Channel mat has {} cols but gNB has {} ports");
 
+    NS_ABORT_MSG_IF(m_widebandPmi,
+                    "NrPmSearchIdeal does not support WidebandPmi (it uses per-subband SVD "
+                    "precoders, not a codebook); use a codebook-based search instead");
+
     // Compute the interference-normalized channel matrix
     auto rbNormChanMat = rxSignalRb.m_covMat.CalcIntfNormChannel(rxSignalRb.m_chanMat);
 

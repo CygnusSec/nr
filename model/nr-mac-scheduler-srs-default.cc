@@ -177,8 +177,7 @@ NrMacSchedulerSrsDefault::ReassignSrsValue(
 
         NS_ASSERT(srs.m_isValid);
 
-        ue.second->m_srsPeriodicity = srs.m_periodicity;
-        ue.second->m_srsOffset = srs.m_offset;
+        ue.second->SetSrsPeriodicityAndOffset(srs.m_periodicity, srs.m_offset);
     }
 }
 
