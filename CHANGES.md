@@ -48,6 +48,19 @@ the cracks, unfortunately.  If you, as a user, can suggest improvements
 to this file based on your experience, please contribute a patch or drop
 us a note on ns-developers mailing list.
 
+## Changes from NR-v5.2 to v5.3
+
+### New API:
+- Add the O-RAN control hooks used by the 5G-LENA O-RAN Interface (LORI), one per E2SM-RC style and action:
+  - Style 2/Action 1 (slice-level PRB quota): ``NrMacSchedulerNs3::SetOranDlSlicePrbLimit()``. Added for a future implementation; no scheduler uses it yet.
+  - Style 2/Action 2 (UE scheduling weight): ``NrMacSchedulerNs3::SetOranSchedulingWeightForUe()``. Added for a future implementation; no scheduler uses it yet.
+  - Style 2/Action 6 (per-UE maximum PRB policy ratio): ``NrMacSchedulerNs3::SetOranDlPrbLimitForUe()``. The OFDMA schedulers limit the DL PRBs per slot of the UE to this value.
+  - Style 3/Action 1 (handover control): supported through the existing ``NrGnbRrc::SendHandoverRequest()``, but not used yet.
+  - Style 3/Action 4 (cell switch restriction list): ``NrGnbRrc::SetOranCellSwitchRestrictionList()``. ``NrA3RsrpHandoverAlgorithm`` does not hand over any UE of the gNB to a cell on the list.
+
+### Changes to Existing API
+- ``NrHandoverManagementSapUser`` has the new pure virtual method ``IsHandoverRestricted()``, with which a handover algorithm asks the RRC whether a target cell is on the O-RAN cell switch restriction list. Classes implementing this SAP must implement it.
+
 ## Changes from NR-v5.1 to v5.2
 
 ### New API:

@@ -15,6 +15,28 @@ http://www.nsnam.org including tutorials: https://www.nsnam.org/documentation/
 Consult the file CHANGES.md for more detailed information about changed
 API and behavior across releases.
 
+Release NR-v5.3
+---------------
+
+Availability
+------------
+November 25, 2026.
+
+Cite this version
+-----------------
+DOI: 10.5281/zenodo.24534356
+
+New user-visible features
+-------------------------
+- Added the hooks used by the 5G-LENA O-RAN Interface (LORI) to control the
+  RAN from a Near-RT RIC through E2SM-RC. The OFDMA schedulers limit the DL
+  PRBs per slot of a UE to the value set with
+  ``NrMacSchedulerNs3::SetOranDlPrbLimitForUe()`` (Style 2/Action 6, per-UE
+  maximum PRB policy ratio). The gNB RRC keeps a cell switch restriction list
+  (Style 3/Action 4), set with ``NrGnbRrc::SetOranCellSwitchRestrictionList()``,
+  and ``NrA3RsrpHandoverAlgorithm`` does not hand over a UE to a cell on that
+  list.
+
 Release NR-v5.2
 ---------------
 

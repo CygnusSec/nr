@@ -3510,4 +3510,26 @@ NrMacSchedulerNs3::ReshapeAllocation(const std::vector<DciInfoElementTdma>& dcis
     return DoReshapeAllocation(dcis, startingSymbol, numSymbols, bitmask, isDl, m_ueMap);
 }
 
+void
+NrMacSchedulerNs3::SetOranDlPrbLimitForUe(uint16_t rnti, uint32_t oranMaxPrbs)
+{
+    m_oranDlMaxPrbPerUe[rnti] = oranMaxPrbs;
+}
+
+void
+NrMacSchedulerNs3::SetOranSchedulingWeightForUe(uint16_t rnti, long weight)
+{
+    m_oranSchedulingWeight[rnti] = weight;
+    NS_LOG_INFO("[Scheduler] E2SM-RC Style 2/Action 2: RNTI="
+                << rnti << " scheduling weight set to " << weight);
+}
+
+void
+NrMacSchedulerNs3::SetOranDlSlicePrbLimit(uint32_t sliceId, uint32_t maxPrbs)
+{
+    m_oranDlSliceMaxPrb[sliceId] = maxPrbs;
+    NS_LOG_INFO("[Scheduler] E2SM-RC Style 2/Action 1: slice=" << sliceId << " DL PRB cap set to "
+                                                               << maxPrbs);
+}
+
 } // namespace ns3

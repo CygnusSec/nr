@@ -127,6 +127,22 @@ NrMacSchedulerOfdma::AdvanceToNextUeToSchedule(
             {
                 std::advance(schedInfoIt, 1);
             }
+            else if (resourcesAssignable > 0)
+            {
+                auto oranLimitIt = m_oranDlMaxPrbPerUe.find(schedInfoIt->first->m_rnti);
+                if (oranLimitIt != m_oranDlMaxPrbPerUe.end())
+                {
+                    uint32_t oranMaxRbgs = oranLimitIt->second / GetNumRbPerRbg();
+                    uint32_t oranAssignedRbgs =
+                        schedInfoIt->first->m_dlRBG.size() / resourcesAssignable;
+                    if (oranAssignedRbgs >= oranMaxRbgs)
+                    {
+                        std::advance(schedInfoIt, 1);
+                        continue;
+                    }
+                }
+                return true; // UE left to schedule
+            }
             else
             {
                 return true; // UE left to schedule

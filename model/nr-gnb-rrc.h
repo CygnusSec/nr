@@ -1525,6 +1525,18 @@ class NR_EXPORT NrGnbRrc : public Object
     void DoTriggerHandover(uint16_t rnti, uint16_t targetCellId);
 
     /**
+     * Determine whether handover of a UE toward a target cell is forbidden by
+     * the O-RAN cell switch restriction list (E2SM-RC Style 3/Action 4)
+     * installed via SetOranCellSwitchRestrictionList(). Called by the handover
+     * algorithm through the NrHandoverManagementSapUser.
+     *
+     * @param rnti RNTI of the UE being evaluated
+     * @param targetCellId candidate target cell ID
+     * @return true if the target cell is on the restriction list of the gNB
+     */
+    bool DoIsHandoverRestricted(uint16_t rnti, uint16_t targetCellId);
+
+    /**
      * Execute a handover towards the target cell, after the
      * HandoverTriggeringDelay (if any) has elapsed. The handover is canceled if
      * the UE was removed while the trigger was being delayed.
@@ -1636,6 +1648,25 @@ class NR_EXPORT NrGnbRrc : public Object
      * simulation.
      */
     void SetCsgId(uint32_t csgId, bool csgIndication);
+
+    /**
+     * @brief Install the cell switch restriction list dictated by the Near-RT RIC.
+     *
+     * Wired from the E2SM-RC Style 3/Action 4 ("Cell Switch Restriction List") control
+     * message: the RIC tells the gNB that no UE must be handed over to any of the cells
+     * in @p restrictedCells. The list is stored gNB-wide in m_oranRestrictedCells and is
+     * consulted by the handover algorithm (via DoIsHandoverRestricted) before a handover
+     * target is selected.
+     *
+     * The restriction applies to every UE of the gNB, so @p rnti is accepted for
+     * E2SM-RC API compatibility but not used to scope the restriction.
+     *
+     * Reference: O-RAN.WG3.E2SM-RC-R003 v05.00.
+     *
+     * @param rnti              UE identifier from the control header (not used; cell-wide)
+     * @param restrictedCells   NR Cell Identities no UE must be handed over to
+     */
+    void SetOranCellSwitchRestrictionList(uint16_t rnti, std::vector<uint16_t> restrictedCells);
 
   private:
     /**
@@ -1768,6 +1799,14 @@ class NR_EXPORT NrGnbRrc : public Object
      * The `UeMap` attribute. List of NrUeManager by C-RNTI.
      */
     std::map<uint16_t, Ptr<NrUeManager>> m_ueMap;
+
+    /**
+     * O-RAN cell switch restriction list (E2SM-RC Style 3/Action 4), applied
+     * cell-wide: the NR Cell Identities that no UE of this gNB may be handed
+     * over to. Populated via SetOranCellSwitchRestrictionList() from the
+     * Near-RT RIC and consulted by DoIsHandoverRestricted().
+     */
+    std::vector<uint16_t> m_oranRestrictedCells;
 
     /**
      * List of measurement configuration which are active in every UE attached to

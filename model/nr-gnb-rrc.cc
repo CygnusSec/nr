@@ -34,6 +34,7 @@
 #include "ns3/pointer.h"
 #include "ns3/simulator.h"
 
+#include <algorithm>
 #include <optional>
 
 namespace ns3
@@ -2553,6 +2554,34 @@ NrGnbRrc::GetNrGnbCphySapUser(uint8_t pos)
 {
     NS_LOG_FUNCTION(this);
     return m_cphySapUser.at(pos);
+}
+
+void
+NrGnbRrc::SetOranCellSwitchRestrictionList(uint16_t rnti, std::vector<uint16_t> restrictedCells)
+{
+    // The list is stored gNB-wide and applies to every UE, so the rnti from the
+    // control header is not used. It is consulted by the handover algorithm so a
+    // handover toward any restricted cell is rejected. The data is overwritten on
+    // each call: the latest Style 3/Action 4 message wins.
+    NS_LOG_FUNCTION(this << rnti << restrictedCells.size());
+    m_oranRestrictedCells = std::move(restrictedCells);
+    NS_LOG_INFO("[RRC] E2SM-RC Style 3/Action 4: cell-wide restriction list size="
+                << m_oranRestrictedCells.size());
+}
+
+bool
+NrGnbRrc::DoIsHandoverRestricted(uint16_t rnti, uint16_t targetCellId)
+{
+    NS_LOG_FUNCTION(this << rnti << targetCellId);
+    bool restricted =
+        std::find(m_oranRestrictedCells.begin(), m_oranRestrictedCells.end(), targetCellId) !=
+        m_oranRestrictedCells.end();
+    if (restricted)
+    {
+        NS_LOG_INFO("[RRC] Handover of rnti=" << rnti << " to cellId=" << targetCellId
+                                              << " blocked by O-RAN restriction list");
+    }
+    return restricted;
 }
 
 bool

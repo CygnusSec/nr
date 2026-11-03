@@ -80,13 +80,16 @@ class NR_EXPORT NrA3RsrpHandoverAlgorithm : public NrHandoverAlgorithm
 
   private:
     /**
-     * Determines if a neighbour cell is a valid destination for handover.
-     * Currently always return true.
+     * Determines if a neighbour cell is a valid destination for handover of the
+     * given UE. A cell on the O-RAN cell switch restriction list of the gNB
+     * (E2SM-RC Style 3/Action 4), installed by the Near-RT RIC and queried
+     * through the NrHandoverManagementSapUser, is not a valid destination.
      *
+     * @param rnti The RNTI of the UE being evaluated.
      * @param cellId The cell ID of the neighbour cell.
      * @return True if the cell is a valid destination for handover.
      */
-    bool IsValidNeighbour(uint16_t cellId);
+    bool IsValidNeighbour(uint16_t rnti, uint16_t cellId);
 
     /// The expected measurement identity for A3 measurements.
     std::vector<uint8_t> m_measIds;
