@@ -1300,10 +1300,10 @@ NrHelper::DoAttachToGnb(const Ptr<NetDevice>& ueDevice, const Ptr<NetDevice>& gn
     if (m_nrEpcHelper && (ueNode->GetObject<Ipv4>() || ueNode->GetObject<Ipv6>()))
     {
         // activate default QoS flow, in the home network of the UE
-        m_ueEpcHelpers.at(ueDevice)->ActivateQosFlow(ueDevice,
-                                                     ueNetDev->GetImsi(),
-                                                     NrQosRule::Default(),
-                                                     NrQosFlow(NrQosFlow::NGBR_VIDEO_TCP_DEFAULT));
+        GetUeEpcHelper(ueDevice)->ActivateQosFlow(ueDevice,
+                                                  ueNetDev->GetImsi(),
+                                                  NrQosRule::Default(),
+                                                  NrQosFlow(NrQosFlow::NGBR_VIDEO_TCP_DEFAULT));
     }
 
     RegisterUeAtGnb(ueNetDev, gnbNetDev);
@@ -1346,6 +1346,13 @@ NrHelper::RegisterUeAtGnb(const Ptr<NrUeNetDevice>& ueNetDev, const Ptr<NrGnbNet
     {
         m_beamformingHelper->AddBeamformingTask(gnbNetDev, ueNetDev);
     }
+}
+
+Ptr<NrEpcHelper>
+NrHelper::GetUeEpcHelper(const Ptr<NetDevice>& ueDevice) const
+{
+    auto it = m_ueEpcHelpers.find(ueDevice);
+    return it != m_ueEpcHelpers.end() ? it->second : m_nrEpcHelper;
 }
 
 void
@@ -1403,7 +1410,7 @@ NrHelper::ActivateDedicatedQosFlow(Ptr<NetDevice> ueDevice, NrQosFlow flow, Ptr<
     NS_ASSERT_MSG(m_nrEpcHelper, "dedicated QoS flows cannot be set up when the EPC is not used");
 
     uint64_t imsi = ueDevice->GetObject<NrUeNetDevice>()->GetImsi();
-    uint8_t qosFlowId = m_ueEpcHelpers.at(ueDevice)->ActivateQosFlow(ueDevice, imsi, rule, flow);
+    uint8_t qosFlowId = GetUeEpcHelper(ueDevice)->ActivateQosFlow(ueDevice, imsi, rule, flow);
     return qosFlowId;
 }
 
@@ -1419,10 +1426,10 @@ NrHelper::ActivateUnstructuredQosFlow(Ptr<NetDevice> ueDevice,
 
     // in the home network of the UE, as the other QoS flows
     uint64_t imsi = ueDevice->GetObject<NrUeNetDevice>()->GetImsi();
-    return m_ueEpcHelpers.at(ueDevice)->ActivateUnstructuredQosFlow(ueDevice,
-                                                                    imsi,
-                                                                    protocolNumber,
-                                                                    flow);
+    return GetUeEpcHelper(ueDevice)->ActivateUnstructuredQosFlow(ueDevice,
+                                                                 imsi,
+                                                                 protocolNumber,
+                                                                 flow);
 }
 
 void

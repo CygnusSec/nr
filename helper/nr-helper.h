@@ -1260,6 +1260,15 @@ class NR_EXPORT NrHelper : public Object
     void RegisterUeAtGnb(const Ptr<NrUeNetDevice>& ueNetDev, const Ptr<NrGnbNetDevice>& gnbNetDev);
 
     /**
+     * Get the EPC helper of the home network of a UE.
+     *
+     * @param ueDevice the UE device
+     * @return the EPC helper recorded when this helper installed the UE, or the EPC helper
+     *         of this helper for a UE installed by another NrHelper
+     */
+    Ptr<NrEpcHelper> GetUeEpcHelper(const Ptr<NetDevice>& ueDevice) const;
+
+    /**
      * @brief Move the registration of a UE to the cell to which its RRC connected.
      *
      * Connected to the ConnectionEstablished and HandoverEndOk traces of the UE RRCs.
