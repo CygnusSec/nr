@@ -1088,7 +1088,16 @@ class NR_EXPORT NrHelper : public Object
 
   private:
     bool IsMimoFeedbackEnabled() const; ///< Let UE compute MIMO feedback with PMI and RI
-    ObjectFactory m_pmSearchFactory;    ///< Factory for precoding matrix search algorithm
+    /**
+     * @brief Set the CSI feedback flags, aborting if the combination is not supported
+     * @param flags the CsiFeedbackFlag combination
+     */
+    void SetCsiFeedbackFlags(uint8_t flags);
+    /**
+     * @return the CSI feedback flags
+     */
+    uint8_t GetCsiFeedbackFlags() const;
+    ObjectFactory m_pmSearchFactory; ///< Factory for precoding matrix search algorithm
     uint8_t m_csiFeedbackFlags{
         CQI_PDSCH_SISO}; //!< CSI feedback flags that indicate whether for CSI feedback is used
                          //!< CSI-RS, CSI-IM, PDSCH MIMO, or only PDSCH SISO.
