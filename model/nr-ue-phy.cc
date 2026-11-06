@@ -163,10 +163,10 @@ NrUePhy::GetTypeId()
             // The reported value is NrUePhy::ComputeAvgSinr(): a linear SINR (apply 10*log10() for
             // dB) averaged over the RBs of the received PDSCH. Fired only in SISO CQI feedback
             // configurations (CsiFeedbackFlags = CQI_PDSCH_SISO, or a channel without a
-            // phased-array loss model): the value is the per-RB C/(I+N) computed by NrInterference
-            // (noise included), emitted at the end of each PDSCH data reception, and feeds the SISO
-            // wideband CQI. MIMO CSI feedback configurations do not fire this trace; see
-            // CqiFeedbackTrace.
+            // phased-array loss model and without CQI_CSI_RS): the value is the per-RB C/(I+N)
+            // computed by NrInterference (noise included), emitted at the end of each PDSCH data
+            // reception, and feeds the SISO wideband CQI. MIMO CSI feedback configurations do not
+            // fire this trace; see CqiFeedbackTrace.
             .AddTraceSource("DlDataSinr",
                             "Effective DL data SINR used for CQI/CSI feedback, reported as a "
                             "linear ratio (not dB) averaged over the allocated RBs.",
@@ -2289,22 +2289,48 @@ NrUePhy::TriggerDlCqiGeneration(const NrMimoSignal& csiFeedbackSignal,
     }
     else
     {
-        // Interference whitening: normalize the signal such that interference + noise covariance
-        // matrix is the identity matrix
-        auto intfNormChanMat =
-            csiFeedbackSignal.m_covMat.CalcIntfNormChannel(csiFeedbackSignal.m_chanMat);
-        // Create a dummy precoding matrix
-        ComplexMatrixArray precMat = ComplexMatrixArray(
-            csiFeedbackSignal.m_chanMat.GetNumCols(),
-            csiFeedbackSignal.m_chanMat.GetNumRows(),
-            csiFeedbackSignal.m_chanMat.GetNumPages(),
-            std::valarray<std::complex<double>>(std::complex<double>(1.0, 0.0),
-                                                csiFeedbackSignal.m_chanMat.GetSize()));
-        ;
-
-        NrSinrMatrix sinrMatrix = intfNormChanMat.ComputeSinrForPrecoding(precMat);
-        GenerateDlCqiReport(sinrMatrix.GetVectorizedSpecVal());
+        GenerateDlCqiReportSiso(csiFeedbackSignal);
     }
+}
+
+void
+NrUePhy::GenerateDlCqiReportSiso(const NrMimoSignal& csiFeedbackSignal)
+{
+    NS_LOG_FUNCTION(this);
+    if (!m_ulConfigured || (m_rnti == 0))
+    {
+        return;
+    }
+    NS_ASSERT_MSG(csiFeedbackSignal.m_chanMat.GetNumRows() == 1 &&
+                      csiFeedbackSignal.m_chanMat.GetNumCols() == 1,
+                  "Without a precoding matrix search, the channel must have 1 TX and 1 RX port");
+
+    // Interference whitening: normalize the signal such that interference + noise covariance
+    // matrix is the identity matrix
+    auto intfNormChanMat =
+        csiFeedbackSignal.m_covMat.CalcIntfNormChannel(csiFeedbackSignal.m_chanMat);
+    ComplexMatrixArray precMat(1, 1, csiFeedbackSignal.m_chanMat.GetNumPages());
+    for (size_t rb = 0; rb < precMat.GetNumPages(); ++rb)
+    {
+        precMat(0, 0, rb) = 1.0;
+    }
+    auto sinrMatrix = intfNormChanMat.ComputeSinrForPrecoding(precMat);
+    auto mcsParams = m_amc->GetMaxMcsParams(sinrMatrix, m_subbandSize);
+
+    auto dlcqi = DlCqiInfo{
+        .m_rnti = m_rnti,
+        .m_ri = 1,
+        .m_cqiType = DlCqiInfo::SB,
+        .m_wbCqi = mcsParams.wbCqi,
+        .m_sbCqis = mcsParams.sbCqis,
+        .m_mcs = mcsParams.mcs,
+    };
+    m_cqiFeedbackTrace(m_rnti, dlcqi.m_wbCqi, dlcqi.m_mcs, dlcqi.m_ri);
+
+    auto msg = Create<NrDlCqiMessage>();
+    msg->SetSourceBwpArfcn(DoGetArfcn());
+    msg->SetDlCqi(dlcqi);
+    DoSendControlMessage(msg);
 }
 
 void

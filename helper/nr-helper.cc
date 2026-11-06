@@ -462,22 +462,24 @@ NrHelper::CreateUePhy(const Ptr<Node>& n,
             // Report DL CQI, PMI, RI (channel quality, MIMO precoding matrix and rank indicators)
             pDataMimo->AddCallback(MakeCallback(&NrUePhy::PdschMimoReceived, phy));
         }
-
-        if (m_csiFeedbackFlags & CQI_CSI_RS)
+    }
+    // On non-spatial channels, NrSpectrumPhy supplies a 1x1 channel matrix for CSI-RS and CSI-IM
+    if (m_csiFeedbackFlags & CQI_CSI_RS)
+    {
+        Ptr<NrMimoChunkProcessor> pCsiRs = Create<NrMimoChunkProcessor>();
+        pCsiRs->AddCallback(MakeCallback(&NrUePhy::CsiRsReceived, phy));
+        channelPhy->AddCsiRsMimoChunkProcessor(pCsiRs);
+        // currently, CSI_IM can be enabled only if CSI-RS is enabled
+        if (m_csiFeedbackFlags & CQI_CSI_IM)
         {
-            Ptr<NrMimoChunkProcessor> pCsiRs = Create<NrMimoChunkProcessor>();
-            pCsiRs->AddCallback(MakeCallback(&NrUePhy::CsiRsReceived, phy));
-            channelPhy->AddCsiRsMimoChunkProcessor(pCsiRs);
-            // currently, CSI_IM can be enabled only if CSI-RS is enabled
-            if (m_csiFeedbackFlags & CQI_CSI_IM)
-            {
-                Ptr<NrMimoChunkProcessor> pCsiIm = Create<NrMimoChunkProcessor>();
-                pCsiIm->AddCallback(MakeCallback(&NrUePhy::CsiImEnded, phy));
-                channelPhy->AddCsiImMimoChunkProcessor(pCsiIm);
-            }
+            Ptr<NrMimoChunkProcessor> pCsiIm = Create<NrMimoChunkProcessor>();
+            pCsiIm->AddCallback(MakeCallback(&NrUePhy::CsiImEnded, phy));
+            channelPhy->AddCsiImMimoChunkProcessor(pCsiIm);
         }
     }
-    if (!phasedChannel || (m_csiFeedbackFlags == CQI_PDSCH_SISO))
+    // On non-spatial channels with CSI-RS, the CQI comes only from CSI-RS
+    if ((m_csiFeedbackFlags == CQI_PDSCH_SISO) ||
+        (!phasedChannel && !(m_csiFeedbackFlags & CQI_CSI_RS)))
     {
         // SISO CQI feedback
         pData->AddCallback(MakeCallback(&NrUePhy::GenerateDlCqiReport, phy));
@@ -747,7 +749,7 @@ NrHelper::CreateGnbPhy(const Ptr<Node>& n,
         channelPhy->SetBeamManager(beamManager);
     }
     phy->InstallSpectrumPhy(channelPhy); // finally let know phy that there is this spectrum phy
-    if ((m_csiFeedbackFlags & CQI_CSI_RS) && phasedChannel)
+    if (m_csiFeedbackFlags & CQI_CSI_RS)
     {
         phy->EnableCsiRs();
     }
@@ -1290,7 +1292,13 @@ NrHelper::RegisterUeAtGnb(const Ptr<NrUeNetDevice>& ueNetDev, const Ptr<NrGnbNet
     for (uint32_t i = 0; i < gnbNetDev->GetCcMapSize(); ++i)
     {
         gnbNetDev->GetPhy(i)->RegisterUe(ueNetDev->GetImsi(), ueNetDev);
-        if (IsMimoFeedbackEnabled())
+        // On non-spatial channels the channel matrix is 1x1, so the UE computes the CQI without a
+        // precoding matrix search
+        bool phasedChannel = gnbNetDev->GetPhy(i)
+                                 ->GetSpectrumPhy()
+                                 ->GetSpectrumChannel()
+                                 ->GetPhasedArraySpectrumPropagationLossModel() != nullptr;
+        if (IsMimoFeedbackEnabled() && phasedChannel)
         {
             // Initialize parameters for MIMO precoding matrix search (PMI feedback)
             auto pmSearch = m_pmSearchFactory.Create<NrPmSearch>();

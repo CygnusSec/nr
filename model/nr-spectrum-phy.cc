@@ -640,9 +640,11 @@ NrSpectrumPhy::StartRx(Ptr<SpectrumSignalParameters> params)
         return;
     }
 
-    // phased-array mimo expects a channel
+    // MIMO processing needs a channel matrix. When the channel did not provide one, build a 1x1
+    // matrix from the received PSD. On non-spatial channels only CSI-RS and CSI-IM use it.
     if (!params->spectrumChannelMatrix &&
-        GetSpectrumChannel()->GetPhasedArraySpectrumPropagationLossModel())
+        (GetSpectrumChannel()->GetPhasedArraySpectrumPropagationLossModel() ||
+         (m_interferenceCsiRs && m_interferenceCsiRs->IsChunkProcessorSet())))
     {
         params->spectrumChannelMatrix = CreateSpectrumChannelMatrix(params);
     }

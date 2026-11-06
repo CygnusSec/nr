@@ -530,6 +530,11 @@ class NR_EXPORT NrUePhy : public NrPhy
     void GenerateDlCqiReportMimo(const NrMimoSignal& cqiMimoFeedbackSignal,
                                  NrPmSearch::PmiUpdate pmiUpdateParams);
 
+    /// @brief Generate the DL wideband and subband CQI of a 1x1 channel, without a precoding
+    /// matrix search (rank 1, no PMI)
+    /// @param csiFeedbackSignal the 1x1 channel and the interference covariance matrices
+    void GenerateDlCqiReportSiso(const NrMimoSignal& csiFeedbackSignal);
+
     /**
      * @return The type of the CSI feedback
      */
