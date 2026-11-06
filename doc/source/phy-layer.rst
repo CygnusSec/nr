@@ -1296,27 +1296,53 @@ giving time to neighboring cells to change the direction of their beams.
 To configure the CSI feedback type, use the attribute ``NrHelper::CsiFeedbackFlags``, which supports
 multiple configurations through a combination of flags. Each flag is defined by a single bit, as follows:
 
-- 0b0000 means that no CSI feedback will be provided;
-- 0b0001 (or ``CQI_PDSCH_MIMO``) enables existing PDSCH-based CSI;
+- 0b0001 (or ``CQI_PDSCH_MIMO``) enables PDSCH-based MIMO CSI;
 - 0b0010 (or ``CQI_CSI_RS``) enables CSI-RS-based channel matrix estimation;
-- 0b0100 (or ``CQI_CSI_IM``) enables CSI-IM interference covariant matrix measurements;
-- 0b1000 (or ``CQI_PDSCH_SISO``) legacy PDSCH-based CSI without spatial channel models.
+- 0b0100 (or ``CQI_CSI_IM``) enables CSI-IM interference covariance matrix measurements;
+- 0b1000 (or ``CQI_PDSCH_SISO``) enables PDSCH-based SISO CQI.
 
-Valid configurations, **requiring data-plane traffic to the measuring UE** to measure interference:
+Only the combinations below are supported. A spatial channel has a
+``PhasedArraySpectrumPropagationLossModel`` (e.g., the 3GPP models); a non-spatial one does not
+(e.g., Friis).
 
-- ``CQI_PDSCH_SISO``, legacy PDSCH-based CSI for non-spatial models;
-- ``CQI_PDSCH_MIMO``, existing PDSCH-based CSI feedback;
-- ``CQI_PDSCH_MIMO|CQI_CSI_RS``, combines PDSCH-based feedback with CSI-RS for a more frequently updated channel matrix.
+.. list-table:: Supported ``NrHelper::CsiFeedbackFlags`` combinations
+   :header-rows: 1
 
-Valid configurations, **not requiring data-plane traffic to the measuring UE** to measure interference:
+   * - Flags
+     - Spatial channel
+     - Non-spatial channel
+     - Interference measured from
+   * - ``CQI_PDSCH_SISO`` (8, default)
+     - yes
+     - yes
+     - PDSCH of the UE
+   * - ``CQI_PDSCH_MIMO`` (1)
+     - yes
+     - no
+     - PDSCH of the UE
+   * - ``CQI_CSI_RS`` (2)
+     - yes
+     - yes
+     - none (noise only)
+   * - ``CQI_PDSCH_MIMO|CQI_CSI_RS`` (3)
+     - yes
+     - no
+     - PDSCH of the UE
+   * - ``CQI_CSI_RS|CQI_CSI_IM`` (6)
+     - yes
+     - yes
+     - CSI-IM
+   * - ``CQI_PDSCH_MIMO|CQI_CSI_RS|CQI_CSI_IM`` (7)
+     - yes
+     - no
+     - PDSCH of the UE when it is scheduled, otherwise CSI-IM
 
-- ``CQI_CSI_RS|CQI_CSI_IM``, CSI-IM measurements on PDSCH, as triggered by CSI-RS, independent of resource allocation;
-- ``CQI_PDSCH_MIMO|CQI_CSI_RS|CQI_CSI_IM``, combines PDSCH-based feedback with CSI-IM measurements on unallocated
-  resources triggered by CSI-RS.
-
-Invalid configurations include:
-
-- ``CQI_CSI_IM`` and ``CQI_CSI_IM|CQI_PDSCH_MIMO``, because CSI-IM relies on CSI-RS signals to trigger measurements.
+The PDSCH-based configurations need data traffic to the UE, and their CQI covers only its allocated
+RBs. ``CQI_PDSCH_MIMO|CQI_CSI_RS`` adds CSI-RS for a more frequently updated channel matrix. With
+``CQI_CSI_RS`` alone, the CQI ignores interference, so it can be too optimistic.
+``NrHelper`` aborts for any other combination (e.g., ``CQI_CSI_IM`` without ``CQI_CSI_RS``), and for
+combinations with ``CQI_PDSCH_MIMO`` on non-spatial channels. ``NrHelper::SetupMimoPmi()`` sets
+``CQI_PDSCH_MIMO`` if the flags keep their default value.
 
 With a non-spatial channel, CSI-RS and CSI-IM give a SISO CQI: the UE reports rank 1, no PMI, and
 a wideband and a subband CQI over the whole bandwidth, with subbands of ``NrUePhy::SubbandSize`` PRBs.

@@ -161,12 +161,10 @@ NrUePhy::GetTypeId()
                           MakeUintegerAccessor(&NrUePhy::SetSubbandSize, &NrUePhy::GetSubbandSize),
                           MakeUintegerChecker<uint8_t>(1, 32))
             // The reported value is NrUePhy::ComputeAvgSinr(): a linear SINR (apply 10*log10() for
-            // dB) averaged over the RBs of the received PDSCH. Fired only in SISO CQI feedback
-            // configurations (CsiFeedbackFlags = CQI_PDSCH_SISO, or a channel without a
-            // phased-array loss model and without CQI_CSI_RS): the value is the per-RB C/(I+N)
-            // computed by NrInterference (noise included), emitted at the end of each PDSCH data
-            // reception, and feeds the SISO wideband CQI. MIMO CSI feedback configurations do not
-            // fire this trace; see CqiFeedbackTrace.
+            // dB) averaged over the RBs of the received PDSCH. Fired only when CsiFeedbackFlags is
+            // CQI_PDSCH_SISO: the value is the per-RB C/(I+N) computed by NrInterference (noise
+            // included), emitted at the end of each PDSCH data reception, and feeds the SISO
+            // wideband CQI. Other CsiFeedbackFlags do not fire this trace; see CqiFeedbackTrace.
             .AddTraceSource("DlDataSinr",
                             "Effective DL data SINR used for CQI/CSI feedback, reported as a "
                             "linear ratio (not dB) averaged over the allocated RBs.",
