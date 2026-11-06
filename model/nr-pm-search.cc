@@ -40,11 +40,6 @@ NrPmSearch::GetTypeId()
                           DoubleValue(std::numeric_limits<double>::epsilon()),
                           MakeDoubleAccessor(&NrPmSearch::m_rankThreshold),
                           MakeDoubleChecker<double>())
-            .AddAttribute("SubbandSize",
-                          "Size of subband in PRBs for downsampling",
-                          UintegerValue(1),
-                          MakeUintegerAccessor(&NrPmSearch::m_subbandSize),
-                          MakeUintegerChecker<uint8_t>(1, 32))
             .AddAttribute("EnforceSubbandSize",
                           "Enforce 3GPP standardized sub-band size",
                           BooleanValue(true),

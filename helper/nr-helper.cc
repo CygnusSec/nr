@@ -2298,13 +2298,13 @@ NrHelper::SetupMimoPmi(const NrHelper::MimoPmiParams& mp)
     SetPmSearchAttribute("RankLimit", UintegerValue(mp.rankLimit));
     SetPmSearchAttribute("RankThreshold", DoubleValue(mp.rankThreshold));
     SetPmSearchAttribute("RankTechnique", StringValue(mp.rankTechnique));
-    SetPmSearchAttribute("SubbandSize", UintegerValue(mp.subbandSize));
     SetPmSearchAttribute("DownsamplingTechnique", StringValue(mp.downsamplingTechnique));
     if (searchTypeId == NrPmSearchFull::GetTypeId() ||
         searchTypeId.GetParent() == NrPmSearchFull::GetTypeId())
     {
         SetPmSearchAttribute("CodebookType", TypeIdValue(TypeId::LookupByName(mp.fullSearchCb)));
     }
+    SetUePhyAttribute("SubbandSize", UintegerValue(mp.subbandSize));
 }
 
 void

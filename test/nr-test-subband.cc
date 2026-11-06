@@ -134,7 +134,7 @@ SubbandDimensionsTestCase::DoRun()
     }
 
     auto pm = CreateObject<NrPmSearchFull>();
-    pm->SetAttribute("SubbandSize", UintegerValue(m_subbandSize));
+    pm->SetSubbandSize(m_subbandSize);
     pm->SetAttribute("EnforceSubbandSize", BooleanValue(m_enforce));
     pm->SetAttribute("DownsamplingTechnique", StringValue(m_technique));
 
@@ -194,7 +194,7 @@ SubbandContentsTestCase::DoRun()
     size_t prbs = m_input->GetNumPages();
 
     auto pm = CreateObject<NrPmSearchFull>();
-    pm->SetAttribute("SubbandSize", UintegerValue(m_sbSize));
+    pm->SetSubbandSize(m_sbSize);
     pm->SetAttribute("EnforceSubbandSize", BooleanValue(m_enforce));
     pm->SetAttribute("DownsamplingTechnique", StringValue(m_technique));
 

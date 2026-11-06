@@ -1152,7 +1152,7 @@ Finally, the feedback message is created that includes the optimal rank, the cor
 another specialization of ``NrPmSearch`` that would implement a different algorithm to find PMI and RI values.
 
 The size of the sub-bands depends on the channel bandwidth, both in numbers of PRBs. It should be set accordingly to 3GPP
-TS 38.214 Table 5.2.1.4-2 via the attribute ``NrPmSearch::SubbandSize``.
+TS 38.214 Table 5.2.1.4-2 via the attribute ``NrUePhy::SubbandSize``.
 
 As of release 4.0, additional PMI selection techniques were included. These can be selected by setting
 ``NrHelper::PmSearchMethod`` attribute to ``ns3::NrPmSearchIdeal``, ``ns3::NrPmSearchFast``, ``ns3::NrPmSearchSasaoka``,

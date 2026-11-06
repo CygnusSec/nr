@@ -420,7 +420,7 @@ main(int argc, char* argv[])
         // structure
         if (useConfigSetDefault)
         {
-            Config::SetDefault("ns3::NrPmSearch::SubbandSize", UintegerValue(16));
+            Config::SetDefault("ns3::NrUePhy::SubbandSize", UintegerValue(16));
         }
         else
         {

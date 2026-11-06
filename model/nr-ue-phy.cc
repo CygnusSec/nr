@@ -155,6 +155,11 @@ NrUePhy::GetTypeId()
                 UintegerValue(1),
                 MakeUintegerAccessor(&NrUePhy::SetCsiImDuration, &NrUePhy::GetCsiImDuration),
                 MakeUintegerChecker<uint8_t>(1, 12))
+            .AddAttribute("SubbandSize",
+                          "Size of the CQI and PMI subbands, in PRBs",
+                          UintegerValue(1),
+                          MakeUintegerAccessor(&NrUePhy::SetSubbandSize, &NrUePhy::GetSubbandSize),
+                          MakeUintegerChecker<uint8_t>(1, 32))
             // The reported value is NrUePhy::ComputeAvgSinr(): a linear SINR (apply 10*log10() for
             // dB) averaged over the RBs of the received PDSCH. Fired only in SISO CQI feedback
             // configurations (CsiFeedbackFlags = CQI_PDSCH_SISO, or a channel without a
@@ -298,6 +303,22 @@ double
 NrUePhy::GetAlphaCovMat() const
 {
     return m_alphaCovMat;
+}
+
+void
+NrUePhy::SetSubbandSize(uint8_t subbandSize)
+{
+    m_subbandSize = subbandSize;
+    if (m_pmSearch)
+    {
+        m_pmSearch->SetSubbandSize(m_subbandSize);
+    }
+}
+
+uint8_t
+NrUePhy::GetSubbandSize() const
+{
+    return m_subbandSize;
 }
 
 void
@@ -2330,6 +2351,7 @@ NrUePhy::SetPmSearch(Ptr<NrPmSearch> pmSearch)
     m_pmSearch = pmSearch;
     NS_ASSERT(m_amc);
     m_pmSearch->SetAmc(m_amc);
+    m_pmSearch->SetSubbandSize(m_subbandSize);
 }
 
 Ptr<NrPmSearch>
