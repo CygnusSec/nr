@@ -1318,6 +1318,9 @@ Invalid configurations include:
 
 - ``CQI_CSI_IM`` and ``CQI_CSI_IM|CQI_PDSCH_MIMO``, because CSI-IM relies on CSI-RS signals to trigger measurements.
 
+With a non-spatial channel, CSI-RS and CSI-IM give a SISO CQI: the UE reports rank 1, no PMI, and
+a wideband and a subband CQI over the whole bandwidth, with subbands of ``NrUePhy::SubbandSize`` PRBs.
+
 Radio Link Failure (RLF)
 ========================
 
