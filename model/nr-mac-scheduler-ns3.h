@@ -9,6 +9,7 @@
 #include "nr-mac-harq-vector.h"
 #include "nr-mac-scheduler-cqi-management.h"
 #include "nr-mac-scheduler-lcg.h"
+#include "nr-mac-scheduler-tdd-direction.h"
 #include "nr-mac-scheduler-ue-info.h"
 #include "nr-mac-scheduler.h"
 #include "nr-phy-mac-common.h"
@@ -464,6 +465,12 @@ class NR_EXPORT NrMacSchedulerNs3 : public NrMacScheduler
     void SetLcSched(const TypeId& type);
 
     /**
+     * @brief Set the policy that shares the symbols of F slots between DL and UL data
+     * @param type the TypeId of a subclass of NrMacSchedulerTddDirection
+     */
+    void SetTddDirection(const TypeId& type);
+
+    /**
      * @brief Set the starting value for the UL MCS
      * @param v the value
      */
@@ -842,6 +849,13 @@ class NR_EXPORT NrMacSchedulerNs3 : public NrMacScheduler
     void ScheduleUl(const NrMacSchedSapProvider::SchedUlTriggerReqParameters& params,
                     const std::vector<UlHarqInfo>& ulHarqInfo);
 
+    /**
+     * @brief Collect the state of the cell for the policy of the F slots
+     * @param symAvail symbols available for new UL data
+     * @return the state of the cell
+     */
+    NrMacSchedulerTddDirection::Context GetTddDirectionContext(uint8_t symAvail);
+
     uint8_t AppendCtrlSym(uint8_t symStart,
                           uint8_t numSymToAllocate,
                           DciInfoElementTdma::DciFormat mode,
@@ -1166,6 +1180,8 @@ class NR_EXPORT NrMacSchedulerNs3 : public NrMacScheduler
     Ptr<NrMacSchedulerLcAlgorithm>
         m_schedLc;        //!< Pointer to an instance of the LC scheduling algorithm
     TypeId m_schedLcType; //!< Type of the LC scheduling algorithm
+    Ptr<NrMacSchedulerTddDirection> m_tddDirection; //!< Policy of the F slots
+    std::map<uint16_t, Time> m_ulBacklogSince;      //!< When the UL backlog of a UE started
 
     uint32_t m_srsSlotCounter{0}; //!< Counter for UL slots
 

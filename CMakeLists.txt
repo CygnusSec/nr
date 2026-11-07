@@ -150,6 +150,7 @@ set(source_files
     model/nr-mac-scheduler-lc-alg.cc
     model/nr-mac-scheduler-lc-qos.cc
     model/nr-mac-scheduler-lc-rr.cc
+    model/nr-mac-scheduler-tdd-direction.cc
     model/nr-mac-scheduler-lcg.cc
     model/nr-mac-scheduler-ns3.cc
     model/nr-mac-scheduler-ofdma-mr.cc
@@ -361,6 +362,7 @@ set(header_files
     model/nr-mac-scheduler-lc-alg.h
     model/nr-mac-scheduler-lc-qos.h
     model/nr-mac-scheduler-lc-rr.h
+    model/nr-mac-scheduler-tdd-direction.h
     model/nr-mac-scheduler-lcg.h
     model/nr-mac-scheduler-ns3.h
     model/nr-mac-scheduler-ofdma-mr.h

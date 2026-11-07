@@ -158,6 +158,12 @@ NrMacSchedulerNs3::GetTypeId()
                           MakeUintegerAccessor(&NrMacSchedulerNs3::SetUlCtrlSyms,
                                                &NrMacSchedulerNs3::GetUlCtrlSyms),
                           MakeUintegerChecker<uint8_t>())
+            .AddAttribute("TddDirectionType",
+                          "Type of the policy that shares the symbols of F slots between DL and "
+                          "UL data. See NrMacSchedulerTddDirection.",
+                          TypeIdValue(NrMacSchedulerTddDirectionUlFirst::GetTypeId()),
+                          MakeTypeIdAccessor(&NrMacSchedulerNs3::SetTddDirection),
+                          MakeTypeIdChecker())
             .AddAttribute("SwitchingGapSymbols",
                           "Number of symbols left unused between DL and UL in a slot with both, "
                           "for the switching time of the UE and its timing advance (3GPP TS "
@@ -361,6 +367,16 @@ void
 NrMacSchedulerNs3::SetRachUlGrantMcs(uint8_t v)
 {
     m_rachUlGrantMcs = v;
+}
+
+void
+NrMacSchedulerNs3::SetTddDirection(const TypeId& type)
+{
+    NS_LOG_FUNCTION(this);
+    ObjectFactory factory;
+    factory.SetTypeId(type);
+    m_tddDirection = DynamicCast<NrMacSchedulerTddDirection>(factory.Create());
+    NS_ASSERT(m_tddDirection != nullptr);
 }
 
 void
@@ -2315,10 +2331,17 @@ NrMacSchedulerNs3::DoScheduleUl(const std::vector<UlHarqInfo>& ulHarqFeedback,
         ScheduleUlDataInRetxSpans(&activeUlUe, ulSymAvail, allocInfo);
     }
 
-    if (ulSymAvail > 0 && !activeUlUe.empty())
+    // Refreshed in every F slot, as it tracks for how long the UL backlogs have been waiting
+    const uint8_t dlReservedSym =
+        type == LteNrTddSlotType::F
+            ? m_tddDirection->GetDlSymbolsToReserve(GetTddDirectionContext(ulSymAvail))
+            : 0;
+    NS_ASSERT(dlReservedSym <= ulSymAvail);
+    const uint8_t ulDataSymAvail = ulSymAvail - dlReservedSym;
+    if (ulDataSymAvail > 0 && !activeUlUe.empty())
     {
         uint8_t usedUl =
-            DoScheduleUlData(&ulAssignationStartPoint, ulSymAvail, activeUlUe, allocInfo);
+            DoScheduleUlData(&ulAssignationStartPoint, ulDataSymAvail, activeUlUe, allocInfo);
         NS_LOG_INFO("For the slot " << ulSfn << " reserved " << static_cast<uint32_t>(usedUl)
                                     << " symbols for UL data tx");
         ulSymAvail -= usedUl;
@@ -2376,6 +2399,106 @@ NrMacSchedulerNs3::DoScheduleUl(const std::vector<UlHarqInfo>& ulHarqFeedback,
     NS_ASSERT(m_ulAllocationMap.at(ulSfn.GetEncoding()).m_totUlSym == totUlSym);
 
     return dataSymPerSlot - ulSymAvail;
+}
+
+NrMacSchedulerTddDirection::Context
+NrMacSchedulerNs3::GetTddDirectionContext(uint8_t symAvail)
+{
+    NrMacSchedulerTddDirection::Context context;
+    context.symAvail = symAvail;
+    context.now = Simulator::Now();
+    context.dlSymbolsKnown = true;
+
+    const uint32_t rbs = GetBandwidthInRbg() * GetNumRbPerRbg();
+    double dlSymbols = 0;
+    for (const auto& [rnti, ue] : m_ueMap)
+    {
+        uint64_t ueDlBytes = 0;
+        for (const auto& [lcgId, lcg] : NrMacSchedulerUeInfo::GetDlLCG(ue))
+        {
+            ueDlBytes += lcg->GetTotalSize();
+            for (const auto lcId : lcg->GetLCId())
+            {
+                if (lcg->GetTotalSizeOfLC(lcId) == 0)
+                {
+                    continue;
+                }
+                const auto& lc = lcg->GetLC(lcId);
+                if (lc->m_delayBudget.IsStrictlyPositive())
+                {
+                    const uint16_t hol = std::max(lc->m_rlcTransmissionQueueHolDelay,
+                                                  lc->m_rlcRetransmissionHolDelay);
+                    context.dlUrgency =
+                        std::max(context.dlUrgency,
+                                 MilliSeconds(hol).GetSeconds() / lc->m_delayBudget.GetSeconds());
+                }
+            }
+        }
+        context.dlBytes += ueDlBytes;
+        if (ueDlBytes > 0)
+        {
+            const auto tbPerSymbol = m_dlAmc->CalculateTbSize(ue->m_dlMcs, ue->m_dlRank, rbs);
+            if (ue->m_dlCqi.m_wbCqi == 0 || tbPerSymbol == 0)
+            {
+                context.dlSymbolsKnown = false;
+            }
+            else
+            {
+                dlSymbols += static_cast<double>(ueDlBytes) / tbPerSymbol;
+            }
+        }
+
+        // A BSR has no delay information, so the waiting time is counted from the first slot in
+        // which the gNB knows about a backlog
+        uint64_t ueUlBytes = 0;
+        Time ulBudget = Time::Max();
+        for (const auto& [lcgId, lcg] : NrMacSchedulerUeInfo::GetUlLCG(ue))
+        {
+            ueUlBytes += lcg->GetTotalSize();
+            for (const auto lcId : lcg->GetLCId())
+            {
+                if (lcg->GetTotalSizeOfLC(lcId) == 0)
+                {
+                    continue;
+                }
+                const auto& budget = lcg->GetLC(lcId)->m_delayBudget;
+                if (budget.IsStrictlyPositive())
+                {
+                    ulBudget = std::min(ulBudget, budget);
+                }
+            }
+        }
+        context.ulBytes += ueUlBytes;
+        if (ueUlBytes == 0)
+        {
+            m_ulBacklogSince.erase(rnti);
+        }
+        else if (ulBudget != Time::Max())
+        {
+            const auto since = m_ulBacklogSince.try_emplace(rnti, context.now).first->second;
+            context.ulUrgency =
+                std::max(context.ulUrgency,
+                         (context.now - since).GetSeconds() / ulBudget.GetSeconds());
+        }
+    }
+
+    for (const auto& harq : m_dlHarqToRetransmit)
+    {
+        // The buffer can hold feedback of a UE that was released, until it is merged again
+        const auto ueIt = m_ueMap.find(harq.m_rnti);
+        if (ueIt == m_ueMap.end())
+        {
+            continue;
+        }
+        const auto& process = ueIt->second->m_dlHarq.Find(harq.m_harqProcessId)->second;
+        if (process.m_active && process.m_dciElement)
+        {
+            context.dlBytes += process.m_dciElement->m_tbSize;
+            dlSymbols += process.m_dciElement->m_numSym;
+        }
+    }
+    context.dlSymbols = static_cast<uint8_t>(std::min(std::ceil(dlSymbols), 255.0));
+    return context;
 }
 
 uint8_t
