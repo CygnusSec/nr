@@ -13,6 +13,8 @@
 #include "nr-fh-control.h"
 #include "nr-mac-scheduler-ofdma-symbol-per-beam.h"
 
+#include "ns3/boolean.h"
+#include "ns3/double.h"
 #include "ns3/log.h"
 #include "ns3/shuffle.h"
 
@@ -40,6 +42,19 @@ NrMacSchedulerOfdma::GetTypeId()
                                                           "ROUND_ROBIN",
                                                           SymPerBeamType::PROPORTIONAL_FAIR,
                                                           "PROPORTIONAL_FAIR"))
+            .AddAttribute("ShrinkUlSymbols",
+                          "Whether new UL data of a beam only takes the symbols that it needs, "
+                          "instead of all the symbols of the beam",
+                          BooleanValue(true),
+                          MakeBooleanAccessor(&NrMacSchedulerOfdma::m_shrinkUlSymbols),
+                          MakeBooleanChecker())
+            .AddAttribute("ShrinkUlBandFraction",
+                          "Largest fraction of the band that new UL data can use to fit in fewer "
+                          "symbols. A wide grant lowers the power per RB of the UE, and its MCS "
+                          "comes from narrower grants, which increases the retransmissions",
+                          DoubleValue(0.5),
+                          MakeDoubleAccessor(&NrMacSchedulerOfdma::m_shrinkUlBandFraction),
+                          MakeDoubleChecker<double>(0.0, 1.0))
             .AddTraceSource(
                 "SymPerBeam",
                 "Number of assigned symbol per beam. Gets called every time an assignment is made",
@@ -636,6 +651,14 @@ NrMacSchedulerOfdma::AssignULRBG(uint32_t symAvail, const ActiveUeMap& activeUl)
         FTResources assigned(0, 0);
 
         std::vector<bool> availableRbgs = GetUlDataBitmask();
+        // The symbols of a retransmission span are fixed, and its mask never has every RBG free
+        if (m_shrinkUlSymbols && beamSym > 0 &&
+            static_cast<uint32_t>(std::count(availableRbgs.begin(), availableRbgs.end(), true)) ==
+                GetBandwidthInRbg())
+        {
+            beamSym = GetUlSymbolsNeeded(GetUeVector(el), beamSym);
+            symPerBeam.at(GetBeamId(el)) = beamSym;
+        }
         std::set<uint32_t> remainingRbgSet;
         for (size_t i = 0; i < availableRbgs.size(); i++)
         {
@@ -737,6 +760,48 @@ NrMacSchedulerOfdma::AssignULRBG(uint32_t symAvail, const ActiveUeMap& activeUl)
     }
 
     return symPerBeam;
+}
+
+uint32_t
+NrMacSchedulerOfdma::GetUlSymbolsNeeded(const std::vector<UePtrAndBufferReq>& ues,
+                                        uint32_t maxSym) const
+{
+    const uint32_t numRbg = GetBandwidthInRbg();
+    // Smallest number of RBGs for the UE to carry its buffer in the given symbols
+    const auto rbgsNeeded = [this, numRbg](const UePtrAndBufferReq& ue, uint32_t sym) {
+        const uint32_t need = std::max(ue.second, 12U);
+        const auto fits = [&](uint32_t rbg) {
+            return ue.first->m_ulAmc->CalculateTbSize(ue.first->m_ulMcs,
+                                                      ue.first->m_ulRank,
+                                                      rbg * sym * GetNumRbPerRbg()) >= need;
+        };
+        if (!fits(numRbg))
+        {
+            return numRbg + 1;
+        }
+        uint32_t low = 1;
+        uint32_t high = numRbg;
+        while (low < high)
+        {
+            const uint32_t mid = (low + high) / 2;
+            fits(mid) ? high = mid : low = mid + 1;
+        }
+        return low;
+    };
+
+    for (uint32_t sym = 1; sym < maxSym; ++sym)
+    {
+        uint32_t total = 0;
+        for (const auto& ue : ues)
+        {
+            total += rbgsNeeded(ue, sym);
+        }
+        if (total <= m_shrinkUlBandFraction * numRbg)
+        {
+            return sym;
+        }
+    }
+    return maxSym;
 }
 
 /**

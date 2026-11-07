@@ -287,7 +287,18 @@ class NR_EXPORT NrMacSchedulerOfdma : public NrMacSchedulerTdma
     TracedValue<uint32_t>
         m_tracedValueSymPerBeam; //!< Variable to trace symbols per beam allocation
 
-    SymPerBeamType m_symPerBeamType; //!< Holds the type of symbol scheduling done for each beam
+    /**
+     * @brief Get the symbols that new UL data of a beam needs
+     * @param ues UEs of the beam, with their buffers
+     * @param maxSym symbols of the beam
+     * @return the fewest symbols that carry the buffers of all the UEs in the allowed fraction of
+     * the band, or maxSym
+     */
+    uint32_t GetUlSymbolsNeeded(const std::vector<UePtrAndBufferReq>& ues, uint32_t maxSym) const;
+
+    bool m_shrinkUlSymbols{true}; //!< Whether UL data only takes the symbols it needs (attribute)
+    double m_shrinkUlBandFraction{0.5}; //!< Band that UL data can use to shrink (attribute)
+    SymPerBeamType m_symPerBeamType;    //!< Holds the type of symbol scheduling done for each beam
     Ptr<NrMacSchedulerOfdmaSymbolPerBeam> m_symPerBeam; //!< Holds a symbol per beam allocator
 
     mutable Ptr<UniformRandomVariable>
