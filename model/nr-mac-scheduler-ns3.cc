@@ -158,6 +158,14 @@ NrMacSchedulerNs3::GetTypeId()
                           MakeUintegerAccessor(&NrMacSchedulerNs3::SetUlCtrlSyms,
                                                &NrMacSchedulerNs3::GetUlCtrlSyms),
                           MakeUintegerChecker<uint8_t>())
+            .AddAttribute("SwitchingGapSymbols",
+                          "Number of symbols left unused between DL and UL in a slot with both, "
+                          "for the switching time of the UE and its timing advance (3GPP TS "
+                          "38.211, clause 4.3.2). It must cover the transition time and twice the "
+                          "propagation delay when the channel has a propagation delay model.",
+                          UintegerValue(0),
+                          MakeUintegerAccessor(&NrMacSchedulerNs3::m_switchingGapSymbols),
+                          MakeUintegerChecker<uint8_t>())
             .AddAttribute("SrsSymbols",
                           "Number of symbols allocated for UL SRS",
                           UintegerValue(1),
@@ -2178,7 +2186,7 @@ NrMacSchedulerNs3::DoScheduleUl(const std::vector<UlHarqInfo>& ulHarqFeedback,
     uint8_t dataSymPerSlot = m_macSchedSapUser->GetSymbolsPerSlot() - m_ulCtrlSymbols;
     if (type == LteNrTddSlotType::F)
     { // if it's a type F, we have to consider DL CTRL symbols, otherwise, don't
-        dataSymPerSlot -= m_dlCtrlSymbols;
+        dataSymPerSlot -= m_dlCtrlSymbols + m_switchingGapSymbols;
     }
 
     ActiveHarqMap activeUlHarq;
@@ -2567,6 +2575,10 @@ NrMacSchedulerNs3::DoScheduleDl(const std::vector<DlHarqInfo>& dlHarqFeedback,
     NS_ASSERT(activeDlUe != nullptr);
 
     uint8_t dataSymPerSlot = m_macSchedSapUser->GetSymbolsPerSlot() - m_dlCtrlSymbols;
+    if (ulAllocations.m_totUlSym > 0)
+    {
+        dataSymPerSlot -= m_switchingGapSymbols;
+    }
 
     uint8_t dlSymAvail = dataSymPerSlot - ulAllocations.m_totUlSym;
     PointInFTPlane dlAssignationStartPoint(0, m_dlCtrlSymbols);

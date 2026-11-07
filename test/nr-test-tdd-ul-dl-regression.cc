@@ -9,6 +9,7 @@
 #include "ns3/mobility-helper.h"
 #include "ns3/nr-module.h"
 #include "ns3/point-to-point-module.h"
+#include "ns3/propagation-delay-model.h"
 #include "ns3/rng-seed-manager.h"
 #include "ns3/simulator.h"
 #include "ns3/test.h"
@@ -44,6 +45,9 @@ struct Scenario
     Time dlInterval{MilliSeconds(1)}; ///< DL packet interval
     Time bsrTimer{MilliSeconds(10)};  ///< RLC UM BufferStatusReportTimer
     Time duration{Seconds(1)};        ///< Duration of the traffic
+    double distance{15};              ///< Distance of the UEs to the gNB, in meters
+    bool propagationDelay{false};     ///< Whether the channel has a propagation delay
+    uint8_t switchingGapSymbols{0};   ///< Scheduler attribute SwitchingGapSymbols
     int fixedDlMcs{-1};               ///< Fixed DL MCS, if not negative
 };
 
@@ -111,6 +115,11 @@ InstallCell(const Scenario& scenario,
     auto band = ccBwpCreator.CreateOperationBandContiguousCc(bandConf);
     channelHelper->AssignChannelsToBands({band});
     auto allBwps = CcBwpCreator::GetAllBwps({band});
+    if (scenario.propagationDelay)
+    {
+        allBwps[0].get()->GetChannel()->SetPropagationDelayModel(
+            CreateObject<ConstantSpeedPropagationDelayModel>());
+    }
 
     // All UEs at the same distance of the gNB
     gnbNodes.Create(1);
@@ -121,7 +130,8 @@ InstallCell(const Scenario& scenario,
     for (uint32_t i = 0; i < scenario.numUes; ++i)
     {
         const double angle = 2 * M_PI * i / scenario.numUes;
-        positions->Add(Vector(15 * std::cos(angle), 15 * std::sin(angle), 1.5));
+        positions->Add(
+            Vector(scenario.distance * std::cos(angle), scenario.distance * std::sin(angle), 1.5));
     }
     mobility.SetPositionAllocator(positions);
     mobility.SetMobilityModel("ns3::ConstantPositionMobilityModel");
@@ -138,6 +148,8 @@ InstallCell(const Scenario& scenario,
                                     PointerValue(CreateObject<IsotropicAntennaModel>()));
     nrHelper->SetGnbPhyAttribute("Numerology", UintegerValue(scenario.numerology));
     nrHelper->SetSchedulerTypeId(TypeId::LookupByName(scenario.scheduler));
+    nrHelper->SetSchedulerAttribute("SwitchingGapSymbols",
+                                    UintegerValue(scenario.switchingGapSymbols));
     if (scenario.fixedDlMcs >= 0)
     {
         nrHelper->SetSchedulerAttribute("FixedMcsDl", BooleanValue(true));
@@ -356,6 +368,40 @@ class NrDlHarqRetxNoSymbolsTestCase : public TestCase
 
 /**
  * @ingroup test
+ * @brief UL and DL must work on a channel with a propagation delay.
+ *
+ * With a gap between DL and UL, the timing advance must align the UL at the gNB, and the UE must
+ * stop receiving before it transmits. Otherwise, the PHYs abort for transmitting while receiving.
+ */
+class NrPropagationDelayTddTestCase : public TestCase
+{
+  public:
+    NrPropagationDelayTddTestCase()
+        : TestCase("UL and DL work with a propagation delay and a switching gap")
+    {
+    }
+
+  private:
+    void DoRun() override
+    {
+        // 500 m is a delay of about 1.7 us each way, within a symbol of 36 us
+        Scenario scenario;
+        scenario.distance = 500;
+        scenario.propagationDelay = true;
+        scenario.switchingGapSymbols = 1;
+        scenario.ulPacketSize = 500;
+        scenario.ulInterval = MilliSeconds(5);
+        scenario.dlPacketSize = 500;
+        scenario.dlInterval = MilliSeconds(5);
+        const auto result = RunUdpScenario(scenario);
+
+        NS_TEST_EXPECT_MSG_GT(result.dlDelaysMs.size(), 190, "DL packets were lost");
+        NS_TEST_EXPECT_MSG_GT(result.ulDelaysMs.size(), 190, "UL packets were lost");
+    }
+};
+
+/**
+ * @ingroup test
  * @brief Test suite for an issue of the UL and DL service on an all-flexible TDD pattern.
  *
  * There is a suite per issue, since a suite stops at its first failing test case.
@@ -380,6 +426,10 @@ class NrTddUlDlRegressionTestSuite : public TestSuite
 static NrTddUlDlRegressionTestSuite g_nrDlHarqRetxNoSymbolsTestSuite(
     "nr-dl-harq-retx-no-symbols",
     new NrDlHarqRetxNoSymbolsTestCase());
+/// Test suite of the propagation delay
+static NrTddUlDlRegressionTestSuite g_nrPropagationDelayTddTestSuite(
+    "nr-propagation-delay-tdd",
+    new NrPropagationDelayTddTestCase());
 /// Test suite of issue #298
 static NrTddUlDlRegressionTestSuite g_nrUlStrandedRlcBytesTestSuite(
     "nr-ul-stranded-rlc-bytes",

@@ -1149,12 +1149,13 @@ class NR_EXPORT NrMacSchedulerNs3 : public NrMacScheduler
      */
     std::vector<uint16_t> m_msg3RetxList;
 
-    uint16_t m_bandwidth{0};         //!< Bandwidth in number of RBG
-    uint8_t m_dlCtrlSymbols{0};      //!< DL ctrl symbols (attribute)
-    uint8_t m_ulCtrlSymbols{0};      //!< UL ctrl symbols (attribute)
-    uint8_t m_srsCtrlSymbols{0};     //!< SRS symbols (attribute)
-    bool m_enableSrsInUlSlots{true}; //!< SRS allowed in UL slots (attribute)
-    bool m_enableSrsInFSlots{true};  //!< SRS allowed in F slots (attribute)
+    uint16_t m_bandwidth{0};          //!< Bandwidth in number of RBG
+    uint8_t m_dlCtrlSymbols{0};       //!< DL ctrl symbols (attribute)
+    uint8_t m_ulCtrlSymbols{0};       //!< UL ctrl symbols (attribute)
+    uint8_t m_srsCtrlSymbols{0};      //!< SRS symbols (attribute)
+    uint8_t m_switchingGapSymbols{0}; //!< Symbols between DL and UL in a slot (attribute)
+    bool m_enableSrsInUlSlots{true};  //!< SRS allowed in UL slots (attribute)
+    bool m_enableSrsInFSlots{true};   //!< SRS allowed in F slots (attribute)
 
     std::vector<bool> m_dlNotchedRbgsMask; //!< The mask of notched (blank) RBGs for the DL
     std::vector<bool> m_ulNotchedRbgsMask; //!< The mask of notched (blank) RBGs for the UL
