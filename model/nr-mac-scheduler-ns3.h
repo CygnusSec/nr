@@ -1193,6 +1193,9 @@ class NR_EXPORT NrMacSchedulerNs3 : public NrMacScheduler
     };
 
     std::map<uint16_t, UlBacklogAge> m_ulBacklog; //!< Age of the UL backlog of each UE
+    bool m_discountUlGrantsFromBsr{true}; //!< Whether BSRs are discounted of UL grants (attribute)
+    /// UL grants of new data of each UE not known to be used yet: their slots and TB sizes
+    std::map<uint16_t, std::deque<std::pair<SfnSf, uint32_t>>> m_ulGrantsInFlight;
 
     uint32_t m_srsSlotCounter{0}; //!< Counter for UL slots
 

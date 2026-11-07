@@ -51,6 +51,8 @@ struct Scenario
     bool propagationDelay{false};     ///< Whether the channel has a propagation delay
     uint8_t switchingGapSymbols{0};   ///< Scheduler attribute SwitchingGapSymbols
     int fixedDlMcs{-1};               ///< Fixed DL MCS, if not negative
+    bool shrinkUlSymbols{true};       ///< Scheduler attribute ShrinkUlSymbols
+    bool discountUlGrants{true};      ///< Scheduler attribute DiscountUlGrantsFromBsr
     std::string tddDirection{};       ///< Scheduler attribute TddDirectionType, if not empty
 };
 
@@ -64,6 +66,9 @@ struct Result
     uint64_t dlAcks{0};             ///< DL HARQ ACKs
     uint64_t dlNacks{0};            ///< DL HARQ NACKs
     uint64_t dlLostRetx{0};         ///< DL NACKs whose process moved on without a retransmission
+    uint64_t ulGrants{0};           ///< UL grants of new data and retransmissions
+    uint64_t ulGrantedSymbols{0};   ///< Symbols of those grants
+    uint64_t ulGrantedBytes{0};     ///< Bytes of those grants
     uint64_t dlInSrsSlot{0};        ///< DL data allocations in a slot with SRS of the same UE
     uint64_t dlOverlappingSrs{0};   ///< Those allocations overlapping the SRS symbols
 };
@@ -179,6 +184,10 @@ RunUdpScenario(const Scenario& scenario)
     RngSeedManager::SetRun(1);
     Config::SetDefault("ns3::NrGnbRrc::QosFlowToRlcMapping", EnumValue(NrGnbRrc::RLC_UM_ALWAYS));
     Config::SetDefault("ns3::NrRlcUm::BufferStatusReportTimer", TimeValue(scenario.bsrTimer));
+    Config::SetDefault("ns3::NrMacSchedulerOfdma::ShrinkUlSymbols",
+                       BooleanValue(scenario.shrinkUlSymbols));
+    Config::SetDefault("ns3::NrMacSchedulerNs3::DiscountUlGrantsFromBsr",
+                       BooleanValue(scenario.discountUlGrants));
     if (!scenario.tddDirection.empty())
     {
         Config::SetDefault("ns3::NrMacSchedulerNs3::TddDirectionType",
@@ -302,6 +311,17 @@ RunUdpScenario(const Scenario& scenario)
                     }));
     }
 
+    NrHelper::GetGnbMac(gnbDevs.Get(0), 0)
+        ->TraceConnectWithoutContext(
+            "UlScheduling",
+            Callback<void, NrSchedulingCallbackInfo>([&result, stop](NrSchedulingCallbackInfo i) {
+                if (Simulator::Now() >= TRAFFIC_START && Simulator::Now() < stop)
+                {
+                    result.ulGrants++;
+                    result.ulGrantedSymbols += i.m_numSym;
+                    result.ulGrantedBytes += i.m_tbSize;
+                }
+            }));
     NrHelper::GetGnbMac(gnbDevs.Get(0), 0)
         ->TraceConnectWithoutContext("DlScheduling",
                                      Callback<void, NrSchedulingCallbackInfo>(
@@ -641,6 +661,63 @@ class NrUlRetxOfOneUeTestCase : public TestCase
 
 /**
  * @ingroup test
+ * @brief Issue #288: UL grants must not use more symbols and bytes than the UL data needs.
+ *
+ * Four UEs send 20 Mbit/s each, far from the capacity of the cell. New UL data must only take
+ * the symbols it needs, and the BSR discount must remove the bytes granted twice, without
+ * losing packets in any case.
+ */
+class NrUlGrantFootprintTestCase : public TestCase
+{
+  public:
+    NrUlGrantFootprintTestCase()
+        : TestCase("UL grants only take the symbols and bytes they need")
+    {
+    }
+
+  private:
+    void DoRun() override
+    {
+        const auto run = [](bool shrink, bool discount) {
+            Scenario scenario;
+            scenario.bandwidth = 100e6;
+            scenario.numerology = 2;
+            scenario.numUes = 4;
+            scenario.scheduler = "ns3::NrMacSchedulerOfdmaPF";
+            scenario.ulPacketSize = 1250;
+            scenario.ulInterval = MicroSeconds(500);
+            scenario.dlPacketSize = 1250;
+            scenario.dlInterval = MilliSeconds(10);
+            scenario.shrinkUlSymbols = shrink;
+            scenario.discountUlGrants = discount;
+            return RunUdpScenario(scenario);
+        };
+        const auto meanSymbols = [](const auto& r) {
+            return static_cast<double>(r.ulGrantedSymbols) / r.ulGrants;
+        };
+        const auto grantedRatio = [](const auto& r) {
+            return r.ulGrantedBytes / (r.ulDelaysMs.size() * 1250.0);
+        };
+
+        const auto full = run(false, false);
+        const auto shrunk = run(true, false);
+        const auto discounted = run(true, true);
+
+        NS_TEST_EXPECT_MSG_GT(meanSymbols(full), 10, "Grants should span the slot without shrink");
+        NS_TEST_EXPECT_MSG_LT(meanSymbols(shrunk), 10, "Grants took more symbols than needed");
+        NS_TEST_EXPECT_MSG_GT(grantedRatio(shrunk), 1.1, "Expected bytes granted twice");
+        NS_TEST_EXPECT_MSG_LT(grantedRatio(discounted),
+                              grantedRatio(shrunk),
+                              "The BSR discount did not remove bytes granted twice");
+        for (const auto* r : {&full, &shrunk, &discounted})
+        {
+            NS_TEST_EXPECT_MSG_EQ(r->ulDelaysMs.size(), 8000, "UL packets were lost");
+        }
+    }
+};
+
+/**
+ * @ingroup test
  * @brief The policies of the F slots reserve the symbols they document.
  */
 class NrTddDirectionPolicyTestCase : public TestCase
@@ -749,6 +826,9 @@ static NrTddUlDlRegressionTestSuite g_nrDlStarvedByUlTestSuite("nr-dl-starved-by
 /// Test suite of the UL retransmissions of a UE
 static NrTddUlDlRegressionTestSuite g_nrUlRetxOfOneUeTestSuite("nr-ul-retx-of-one-ue",
                                                                new NrUlRetxOfOneUeTestCase());
+/// Test suite of the footprint of UL grants, from issue #288
+static NrTddUlDlRegressionTestSuite g_nrUlGrantFootprintTestSuite("nr-ul-grant-footprint",
+                                                                  new NrUlGrantFootprintTestCase());
 /// Test suite of the F slot policies
 static NrTddUlDlRegressionTestSuite g_nrTddDirectionPolicyTestSuite(
     "nr-tdd-direction-policy",

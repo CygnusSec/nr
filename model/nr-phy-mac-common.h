@@ -20,6 +20,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -509,6 +510,7 @@ struct NR_EXPORT MacCeElement
     }
 
     uint16_t m_rnti;
+    std::optional<SfnSf> m_sfnSf; //!< Slot of the transmission that carried the element, if known
 
     enum MacCeType
     {

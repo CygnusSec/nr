@@ -164,6 +164,14 @@ NrMacSchedulerNs3::GetTypeId()
                           TypeIdValue(NrMacSchedulerTddDirectionSlotSwitching::GetTypeId()),
                           MakeTypeIdAccessor(&NrMacSchedulerNs3::SetTddDirection),
                           MakeTypeIdChecker())
+            .AddAttribute("DiscountUlGrantsFromBsr",
+                          "Whether a BSR is discounted of the data of the UL grants already issued "
+                          "for later slots, which the UE still had when it built the BSR. It "
+                          "avoids granting data twice, but those grants also serve data that "
+                          "arrives in the meantime, so the median UL delay increases",
+                          BooleanValue(true),
+                          MakeBooleanAccessor(&NrMacSchedulerNs3::m_discountUlGrantsFromBsr),
+                          MakeBooleanChecker())
             .AddAttribute("SwitchingGapSymbols",
                           "Number of symbols left unused between DL and UL in a slot with both, "
                           "for the switching time of the UE and its timing advance (3GPP TS "
@@ -685,6 +693,7 @@ NrMacSchedulerNs3::DoCschedUeReleaseReq(
 
     m_schedulerSrs->RemoveUe(itUe->second->m_srsOffset);
     m_ulBacklog.erase(itUe->first);
+    m_ulGrantsInFlight.erase(itUe->first);
     m_ueMap.erase(itUe);
     std::erase(m_srList, params.m_rnti);
 
@@ -904,6 +913,31 @@ NrMacSchedulerNs3::BSRReceivedFromUe(const MacCeElement& bsr)
     // no longer owed: from here on the uplink allocation follows the reported buffer.
     UeInfoOf(*itUe)->m_srBytesPending = 0;
 
+    // The UE took the data of a grant out of its buffer when it got the DCI, right before it
+    // built the BSR of that TB. So the BSR still has the data of the grants for later slots.
+    std::array<uint32_t, 4> inFlight{};
+    auto grants = m_ulGrantsInFlight.find(bsr.m_rnti);
+    if (m_discountUlGrantsFromBsr && bsr.m_sfnSf && grants != m_ulGrantsInFlight.end())
+    {
+        auto& list = grants->second;
+        while (!list.empty() && list.front().first.Normalize() <= bsr.m_sfnSf->Normalize())
+        {
+            list.pop_front();
+        }
+        uint64_t bytes = 0;
+        for (const auto& [slot, tbSize] : list)
+        {
+            bytes += tbSize;
+        }
+        for (uint8_t lcg = 0; lcg < 4 && bytes > 0; ++lcg)
+        {
+            const uint64_t reported =
+                NrMacShortBsrCe::FromLevelToBytes(bsr.m_macCeValue.m_bufferStatus.at(lcg));
+            inFlight[lcg] = static_cast<uint32_t>(std::min(bytes, reported));
+            bytes -= inFlight[lcg];
+        }
+    }
+
     // The UE only notifies the buf size as sum of all components.
     // see nr-ue-mac.cc:395
     for (uint8_t lcg = 0; lcg < 4; ++lcg)
@@ -926,7 +960,7 @@ NrMacSchedulerNs3::BSRReceivedFromUe(const MacCeElement& bsr)
                                            << " size " << bufSize);
         }
 
-        itLcg->second->UpdateInfo(bufSize);
+        itLcg->second->UpdateInfo(bufSize > inFlight[lcg] ? bufSize - inFlight[lcg] : 0);
     }
 }
 
@@ -2372,6 +2406,8 @@ NrMacSchedulerNs3::DoScheduleUl(const std::vector<UlHarqInfo>& ulHarqFeedback,
                 if (alloc.m_dci->m_type == DciInfoElementTdma::DATA && alloc.m_dci->m_rv == 0)
                 {
                     m_ulBacklog[alloc.m_dci->m_rnti].granted += alloc.m_dci->m_tbSize;
+                    m_ulGrantsInFlight[alloc.m_dci->m_rnti].emplace_back(ulSfn,
+                                                                         alloc.m_dci->m_tbSize);
                 }
                 allocations.emplace_back(alloc.m_dci->m_rnti,
                                          alloc.m_dci->m_tbSize,
