@@ -94,8 +94,8 @@ class NR_EXPORT NrMacSchedulerTddDirectionBacklogRatio : public NrMacSchedulerTd
  * The DL gets a turn when its share of the backlog adds up to a slot or when it waited for
  * MaxDlWait, but never two turns in a row, so that a UE waiting for a grant gets one. A turn
  * takes the whole slot, or with UseDlEstimate only the symbols estimated for the DL backlog, as
- * long as every UE with DL backlog has reported a CQI. This saves the switching gap in the slots
- * without a DL turn.
+ * long as every UE with DL backlog has reported a CQI. Every F slot has a DL-UL switch for its
+ * control symbols, so a whole-slot turn does not save a switching gap.
  */
 class NR_EXPORT NrMacSchedulerTddDirectionSlotSwitching : public NrMacSchedulerTddDirection
 {
@@ -118,7 +118,7 @@ class NR_EXPORT NrMacSchedulerTddDirectionSlotSwitching : public NrMacSchedulerT
 
   private:
     Time m_maxDlWait;            ///< Longest wait of the DL for a turn (attribute)
-    bool m_useDlEstimate{false}; ///< Whether a turn only takes the symbols DL needs (attribute)
+    bool m_useDlEstimate{true};  ///< Whether a turn only takes the symbols DL needs (attribute)
     double m_dlCredit{0};        ///< Slots owed to the DL by its share of the backlog
     Time m_lastDlTurn;           ///< Time of the last turn of the DL
     bool m_lastWasDlTurn{false}; ///< Whether the last F slot was a turn of the DL
@@ -129,8 +129,9 @@ class NR_EXPORT NrMacSchedulerTddDirectionSlotSwitching : public NrMacSchedulerT
  * @brief F slots switch to the direction closest to violating its delay budget.
  *
  * Without urgency in either direction, such as with flows without a delay budget or empty head of
- * line delays, turns follow the share of the backlog. The UL urgency is estimated at the gNB,
- * since a BSR has no delay information.
+ * line delays, turns follow the share of the backlog. A BSR has no delay information, so the UL
+ * head of line delay is estimated at the gNB, from when the reported bytes that were not granted
+ * yet first showed up in a BSR.
  */
 class NR_EXPORT NrMacSchedulerTddDirectionQos : public NrMacSchedulerTddDirectionSlotSwitching
 {

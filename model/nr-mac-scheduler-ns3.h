@@ -17,6 +17,7 @@
 #include "ns3/nr-export.h"
 #include "ns3/traced-callback.h"
 
+#include <deque>
 #include <functional>
 #include <list>
 #include <memory>
@@ -1181,7 +1182,17 @@ class NR_EXPORT NrMacSchedulerNs3 : public NrMacScheduler
         m_schedLc;        //!< Pointer to an instance of the LC scheduling algorithm
     TypeId m_schedLcType; //!< Type of the LC scheduling algorithm
     Ptr<NrMacSchedulerTddDirection> m_tddDirection; //!< Policy of the F slots
-    std::map<uint16_t, Time> m_ulBacklogSince;      //!< When the UL backlog of a UE started
+
+    /// What the gNB knows about the age of the UL backlog of a UE
+    struct UlBacklogAge
+    {
+        uint64_t granted{0};  ///< Bytes granted so far
+        uint64_t reported{0}; ///< Bytes known so far, granted or not
+        std::deque<std::pair<Time, uint64_t>>
+            reports; ///< When the reported bytes increased, and what they increased to
+    };
+
+    std::map<uint16_t, UlBacklogAge> m_ulBacklog; //!< Age of the UL backlog of each UE
 
     uint32_t m_srsSlotCounter{0}; //!< Counter for UL slots
 

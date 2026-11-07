@@ -161,7 +161,7 @@ NrMacSchedulerNs3::GetTypeId()
             .AddAttribute("TddDirectionType",
                           "Type of the policy that shares the symbols of F slots between DL and "
                           "UL data. See NrMacSchedulerTddDirection.",
-                          TypeIdValue(NrMacSchedulerTddDirectionUlFirst::GetTypeId()),
+                          TypeIdValue(NrMacSchedulerTddDirectionSlotSwitching::GetTypeId()),
                           MakeTypeIdAccessor(&NrMacSchedulerNs3::SetTddDirection),
                           MakeTypeIdChecker())
             .AddAttribute("SwitchingGapSymbols",
@@ -684,6 +684,7 @@ NrMacSchedulerNs3::DoCschedUeReleaseReq(
     NS_ABORT_IF(itUe == m_ueMap.end());
 
     m_schedulerSrs->RemoveUe(itUe->second->m_srsOffset);
+    m_ulBacklog.erase(itUe->first);
     m_ueMap.erase(itUe);
     std::erase(m_srList, params.m_rnti);
 
@@ -2368,6 +2369,10 @@ NrMacSchedulerNs3::DoScheduleUl(const std::vector<UlHarqInfo>& ulHarqFeedback,
                 alloc.m_dci->m_type == DciInfoElementTdma::MSG3)
             {
                 NS_LOG_INFO("Placed the above allocation in the CQI map");
+                if (alloc.m_dci->m_type == DciInfoElementTdma::DATA && alloc.m_dci->m_rv == 0)
+                {
+                    m_ulBacklog[alloc.m_dci->m_rnti].granted += alloc.m_dci->m_tbSize;
+                }
                 allocations.emplace_back(alloc.m_dci->m_rnti,
                                          alloc.m_dci->m_tbSize,
                                          alloc.m_dci->m_symStart,
@@ -2448,8 +2453,6 @@ NrMacSchedulerNs3::GetTddDirectionContext(uint8_t symAvail)
             }
         }
 
-        // A BSR has no delay information, so the waiting time is counted from the first slot in
-        // which the gNB knows about a backlog
         uint64_t ueUlBytes = 0;
         Time ulBudget = Time::Max();
         for (const auto& [lcgId, lcg] : NrMacSchedulerUeInfo::GetUlLCG(ue))
@@ -2469,16 +2472,30 @@ NrMacSchedulerNs3::GetTddDirectionContext(uint8_t symAvail)
             }
         }
         context.ulBytes += ueUlBytes;
+
+        // A BSR has no delay information, so the bytes are served in order of first report, and
+        // the head of line is the oldest report not fully granted yet
+        auto& backlog = m_ulBacklog[rnti];
+        const uint64_t reported = backlog.granted + ueUlBytes;
+        if (reported > backlog.reported)
+        {
+            backlog.reported = reported;
+            backlog.reports.emplace_back(context.now, reported);
+        }
+        while (!backlog.reports.empty() && backlog.reports.front().second <= backlog.granted)
+        {
+            backlog.reports.pop_front();
+        }
         if (ueUlBytes == 0)
         {
-            m_ulBacklogSince.erase(rnti);
+            backlog.reports.clear();
+            backlog.reported = backlog.granted;
         }
-        else if (ulBudget != Time::Max())
+        else if (ulBudget != Time::Max() && !backlog.reports.empty())
         {
-            const auto since = m_ulBacklogSince.try_emplace(rnti, context.now).first->second;
-            context.ulUrgency =
-                std::max(context.ulUrgency,
-                         (context.now - since).GetSeconds() / ulBudget.GetSeconds());
+            context.ulUrgency = std::max(
+                context.ulUrgency,
+                (context.now - backlog.reports.front().first).GetSeconds() / ulBudget.GetSeconds());
         }
     }
 

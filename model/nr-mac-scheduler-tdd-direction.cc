@@ -84,7 +84,7 @@ NrMacSchedulerTddDirectionSlotSwitching::GetTypeId()
                 "UseDlEstimate",
                 "Whether a turn only takes the symbols estimated for the DL backlog, when known, "
                 "instead of the whole slot",
-                BooleanValue(false),
+                BooleanValue(true),
                 MakeBooleanAccessor(&NrMacSchedulerTddDirectionSlotSwitching::m_useDlEstimate),
                 MakeBooleanChecker());
     return tid;
