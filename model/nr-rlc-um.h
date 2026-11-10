@@ -20,7 +20,10 @@ namespace ns3
 {
 
 /**
- * LTE RLC Unacknowledged Mode (UM), see 3GPP TS 36.322
+ * RLC Unacknowledged Mode (UM). The transmitting side and the PDU formats follow the LTE RLC
+ * (3GPP TS 36.322). By default, the receiving side delivers each SDU as soon as all its bytes are
+ * received, as the UM RLC of 3GPP TS 38.322 does, and the PDCP restores the order
+ * (OutOfOrderDelivery).
  */
 class NR_EXPORT NrRlcUm : public NrRlc
 {
@@ -40,6 +43,17 @@ class NR_EXPORT NrRlcUm : public NrRlc
      * @param p packet
      */
     void DoTransmitPdcpPdu(Ptr<Packet> p) override;
+
+    /**
+     * RLC SAP: whether the entity would buffer a PDCP PDU of the given size now. If not, the
+     * entity reports the SDU in its TxDrop trace and transmits its buffer status, as a discard
+     * in DoTransmitPdcpPdu does.
+     *
+     * @param sdu the PDCP SDU
+     * @param pduSize the size in bytes of the PDCP PDU that the SDU would become
+     * @return true if the entity would buffer the PDU
+     */
+    bool DoAdmitPdcpSdu(Ptr<const Packet> sdu, uint32_t pduSize) override;
 
     /**
      * MAC SAP
@@ -91,14 +105,6 @@ class NR_EXPORT NrRlcUm : public NrRlc
     void DeliverOutOfOrder(nr::SequenceNumber10 seqNumber);
 
     /**
-     * Out-of-order delivery: deliver the SDU segmented across the boundary between the PDUs
-     * with SN = boundary - 1 and SN = boundary, if all its segments are held.
-     *
-     * @param boundary the SN of the PDU whose first data field continues the SDU
-     */
-    void DeliverSegmentedSdu(uint16_t boundary);
-
-    /**
      * Out-of-order delivery: discard the held segments that can no longer be completed, i.e.
      * whose neighbouring PDU was received without the matching segment, or was given up by the
      * reordering window (behind VR(UR) without having been received).
@@ -122,6 +128,16 @@ class NR_EXPORT NrRlcUm : public NrRlc
 
     /// Buffer status report
     void DoTransmitBufferStatusReport();
+
+    /**
+     * Whether DoTransmitPdcpPdu discards a PDCP PDU of the given size on arrival: when it does
+     * not fit in the transmission buffer, or, with EnablePdcpDiscarding, when the oldest SDU of
+     * the buffer waited longer than the discard timer.
+     *
+     * @param pduSize the size in bytes of the PDCP PDU
+     * @return true if the PDU is discarded on arrival
+     */
+    bool IsDiscardedOnArrival(uint32_t pduSize) const;
 
   private:
     friend class NrRlcUmTestCase; ///< Grant NrRlcUmTestCase access to private members for
@@ -178,16 +194,6 @@ class NR_EXPORT NrRlcUm : public NrRlc
 
     std::list<Ptr<Packet>> m_sdusBuffer; ///< List of SDUs in a packet
 
-    /// Segments of SDUs split across PDUs, held by out-of-order delivery until complete
-    struct OutOfOrderSegments
-    {
-        Ptr<Packet> m_head; ///< First data field, continuing the SDU of the previous SN, or null
-        Ptr<Packet> m_tail; ///< Last data field, continued by the next SN, or null (the same
-                            ///< packet as m_head for a PDU carrying only a middle segment)
-    };
-
-    std::map<uint16_t, OutOfOrderSegments> m_outOfOrderSegments; ///< Held segments, by SN
-
     /**
      * State variables. See section 7.1 in TS 36.322
      */
@@ -212,7 +218,7 @@ class NR_EXPORT NrRlcUm : public NrRlc
     bool m_enablePdcpDiscarding{false}; //!< whether to use the PDCP discarding (perform discarding
                                         //!< at the moment of passing the PDCP SDU to RLC)
     uint32_t m_discardTimerMs{0};       //!< the discard timer value in milliseconds
-    bool m_outOfOrderDelivery{false};   //!< whether to deliver RLC SDUs without reordering timer
+    bool m_outOfOrderDelivery{true};    //!< whether to deliver each SDU once complete (TS 38.322)
 
     /**
      * Reassembling state

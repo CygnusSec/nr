@@ -16,6 +16,8 @@
 #include "ns3/log.h"
 #include "ns3/simulator.h"
 
+#include <deque>
+
 namespace ns3
 {
 
@@ -156,6 +158,12 @@ NrRlc::AcceptPduFromPeerEntity(uint32_t txEntityId)
         m_peerRlcEntityId = txEntityId;
     }
 
+    return true;
+}
+
+bool
+NrRlc::DoAdmitPdcpSdu(Ptr<const Packet> sdu, uint32_t pduSize)
+{
     return true;
 }
 
@@ -306,6 +314,126 @@ NrRlc::ReassembleSdus(std::list<Ptr<Packet>>& dataFields,
 ////////////////////////////////////////
 
 NS_OBJECT_ENSURE_REGISTERED(NrRlcSm);
+
+void
+NrRlc::DeliverDataFieldsOutOfOrder(nr::SequenceNumber10 seqNumber,
+                                   std::list<Ptr<Packet>>& dataFields,
+                                   bool firstFieldContinuesSdu,
+                                   bool lastFieldIsIncomplete,
+                                   uint16_t windowSize)
+{
+    NS_LOG_FUNCTION(this << seqNumber << firstFieldContinuesSdu << lastFieldIsIncomplete);
+
+    const uint16_t sn = seqNumber.GetValue();
+    // Unlike the in-order reassembly, whose state machine needs the PDUs in SN order, the
+    // segments at the edges of the PDU are held by SN, so that an SDU is reassembled whatever
+    // the order its PDUs arrive in (HARQ retransmissions overtake each other all the time).
+    OutOfOrderSegments segments;
+    if (firstFieldContinuesSdu)
+    {
+        segments.m_head = dataFields.front();
+        dataFields.pop_front();
+    }
+    if (lastFieldIsIncomplete)
+    {
+        if (dataFields.empty())
+        {
+            segments.m_tail = segments.m_head;
+        }
+        else
+        {
+            segments.m_tail = dataFields.back();
+            dataFields.pop_back();
+        }
+    }
+
+    // The SDUs leave in the order of the data fields: first the SDU that the first data field
+    // completes, then the complete SDUs, so that no SDU of the PDU overtakes another
+    if (segments.m_head || segments.m_tail)
+    {
+        m_outOfOrderSegments[sn] = segments;
+    }
+    if (segments.m_head)
+    {
+        DeliverSegmentedSdu(sn, windowSize);
+    }
+    for (const auto& sdu : dataFields)
+    {
+        m_rlcSapUser->ReceivePdcpPdu(sdu);
+    }
+    dataFields.clear();
+
+    auto it = m_outOfOrderSegments.find(sn);
+    if (it != m_outOfOrderSegments.end() && it->second.m_tail)
+    {
+        DeliverSegmentedSdu((seqNumber + 1).GetValue(), windowSize);
+    }
+}
+
+void
+NrRlc::DeliverSegmentedSdu(uint16_t boundary, uint16_t windowSize)
+{
+    NS_LOG_FUNCTION(this << boundary << windowSize);
+
+    // The SNs carrying the segments of the SDU, from the PDU whose last data field starts it to
+    // the PDU whose first data field ends it; the PDUs in between carry a middle segment only.
+    std::deque<uint16_t> chain;
+    nr::SequenceNumber10 sn = nr::SequenceNumber10(boundary) - 1;
+    for (uint16_t n = 0;; n++)
+    {
+        auto it = m_outOfOrderSegments.find(sn.GetValue());
+        if (it == m_outOfOrderSegments.end() || !it->second.m_tail || n >= windowSize)
+        {
+            return;
+        }
+        chain.push_front(sn.GetValue());
+        if (it->second.m_head != it->second.m_tail)
+        {
+            break;
+        }
+        sn = sn - 1;
+    }
+    sn = nr::SequenceNumber10(boundary);
+    for (uint16_t n = 0;; n++)
+    {
+        auto it = m_outOfOrderSegments.find(sn.GetValue());
+        if (it == m_outOfOrderSegments.end() || !it->second.m_head || n >= windowSize)
+        {
+            return;
+        }
+        chain.push_back(sn.GetValue());
+        if (it->second.m_head != it->second.m_tail)
+        {
+            break;
+        }
+        sn++;
+    }
+
+    Ptr<Packet> sdu = m_outOfOrderSegments.at(chain.front()).m_tail->Copy();
+    m_outOfOrderSegments.at(chain.front()).m_tail = nullptr;
+    for (size_t i = 1; i < chain.size(); i++)
+    {
+        OutOfOrderSegments& segments = m_outOfOrderSegments.at(chain.at(i));
+        sdu->AddAtEnd(segments.m_head);
+        if (segments.m_tail == segments.m_head)
+        {
+            segments.m_tail = nullptr;
+        }
+        segments.m_head = nullptr;
+    }
+    for (uint16_t chainSn : chain)
+    {
+        const OutOfOrderSegments& segments = m_outOfOrderSegments.at(chainSn);
+        if (!segments.m_head && !segments.m_tail)
+        {
+            m_outOfOrderSegments.erase(chainSn);
+        }
+    }
+
+    NS_LOG_LOGIC("Delivering an SDU reassembled from SNs " << chain.front() << " to "
+                                                           << chain.back());
+    m_rlcSapUser->ReceivePdcpPdu(sdu);
+}
 
 NrRlcSm::NrRlcSm()
 {

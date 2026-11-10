@@ -447,3 +447,43 @@ the original location:
  - the RRC state at the UE is CONNECTED_NORMALLY
  - the UE context at the gNB is present
  - the RRC state of the UE Context at the gNB is CONNECTED_NORMALLY
+
+Tests for the delivery of the RLC and the PDCP
+==============================================
+The unit test suite ``nr-test-pdcp`` checks the PDCP of [TS38323]_ with entities linked by test
+layers that hand the PDUs over in any order:
+
+- the data PDU with a SN of 12 bits in 2 bytes and of 18 bits in 3 bytes;
+- the in-order delivery, with a hole that holds the SDUs behind it until the missing PDU arrives or
+  t-Reordering expires, the delivery at the expiry, the restart of t-Reordering for a hole that
+  remains, the discard of a PDU below RX_DELIV and of a duplicate, and a t-Reordering reconfigured
+  while it runs;
+- the out-of-order delivery;
+- a t-Reordering of 0 ms, which expires at once;
+- an infinite t-Reordering reconfigured while it runs, which restarts at once;
+- an SDU that the RLC entity refuses, dropped without a COUNT, so that the next SDU gets the next
+  COUNT and the receiver sees no gap;
+- the COUNT across the wrap of SNs of 12 and 18 bits;
+- the re-establishment of a UM DRB, which delivers its stored SDUs, of an SRB, which discards them,
+  and of an AM DRB, whose new entity takes over the state and the running t-Reordering of the old
+  one, and an infinite t-Reordering that never expires.
+
+The system test suite ``nr-test-pdcp-um-loss`` loses one PDU of a flow over RLC UM and checks that
+the RLC delivers the other SDUs as they arrive, and that the SDUs behind the loss leave the PDCP
+together exactly t-Reordering after the first of them arrives, with 50 and 100 ms. Its third case
+fills the RLC UM transmission buffer of the gNB and checks that the SDUs that the RLC refuses get
+no COUNT, so that the receiving PDCP, with in-order delivery, delivers every SDU as it arrives.
+
+The suites ``nr-test-rlc-um-rx`` and ``nr-test-rlc-am-status`` check the out-of-order delivery of
+[TS38322]_ that the RLC UM and the RLC AM run by default: a lost PDU holds no SDU behind it, the SDUs
+of a PDU leave in the order of its data fields, and in AM every SDU is delivered once, byte-exact,
+under segmentation, reordering and retransmission, while the STATUS PDU still NACKs the missing SN.
+Their cases of the reception window, of the reassembly and of t-Reordering run the in-sequence
+delivery of the LTE RLC. Both suites also check that the entity refuses, before the PDCP takes the
+SDU, the PDU that it would discard on arrival: one that does not fit in ``MaxTxBufferSize`` and,
+in UM with ``EnablePdcpDiscarding``, one that arrives when the oldest SDU waited longer than the
+discard timer.
+
+The unit test suite ``nr-test-asn1-encoding`` checks that the ``PdcpConfig`` of a DRB comes out of
+the serialization of the real RRC protocol unchanged, with every combination of the SNs of 12 and 18
+bits of each direction, of outOfOrderDelivery and of the 36 values of t-Reordering or its absence.

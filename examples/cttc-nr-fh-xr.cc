@@ -379,8 +379,9 @@ main(int argc, char* argv[])
                  "Discard timer value in milliseconds to use for all the flows",
                  discardTimerMs);
     cmd.AddValue("reorderingTimerMs",
-                 "RLC t-Reordering timer value (See section 7.3 of 3GPP TS 36.322) in milliseconds "
-                 "to use for all the flows",
+                 "t-Reordering of the PDCP of the flows on RLC UM (3GPP TS 38.323 clause 7.3), "
+                 "one of the values of 3GPP TS 38.331, and timer of the receiving window of the "
+                 "RLC UM, in milliseconds, to use for all the flows",
                  reorderingTimerMs);
     cmd.AddValue("enableUl",
                  "If true, it enables UL direction traffic for AR and VoIP."
@@ -569,6 +570,8 @@ main(int argc, char* argv[])
     Config::SetDefault("ns3::NrRlcUm::EnablePdcpDiscarding", BooleanValue(enablePdcpDiscarding));
     Config::SetDefault("ns3::NrRlcUm::DiscardTimerMs", UintegerValue(discardTimerMs));
     Config::SetDefault("ns3::NrRlcUm::ReorderingTimer", TimeValue(MilliSeconds(reorderingTimerMs)));
+    Config::SetDefault("ns3::NrGnbRrc::PdcpTReorderingUm",
+                       TimeValue(MilliSeconds(reorderingTimerMs)));
 
     Config::SetDefault("ns3::ThreeGppChannelModel::UpdatePeriod",
                        TimeValue(MilliSeconds(channelUpdatePeriod)));

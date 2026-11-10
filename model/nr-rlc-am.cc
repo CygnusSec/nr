@@ -113,7 +113,16 @@ NrRlcAm::GetTypeId()
                           "configured, the buffer is unlimited.",
                           UintegerValue(10 * 1024),
                           MakeUintegerAccessor(&NrRlcAm::m_maxTxBufferSize),
-                          MakeUintegerChecker<uint32_t>());
+                          MakeUintegerChecker<uint32_t>())
+            .AddAttribute("OutOfOrderDelivery",
+                          "Whether to deliver each RLC SDU as soon as all its bytes are received, "
+                          "as the AM RLC of 3GPP TS 38.322 does (clause 5.2.3.2.3), where the "
+                          "PDCP restores the order. The ARQ and the status reports are the same "
+                          "either way. If false, the entity delivers in sequence, as the AM RLC "
+                          "of LTE (3GPP TS 36.322)",
+                          BooleanValue(true),
+                          MakeBooleanAccessor(&NrRlcAm::m_outOfOrderDelivery),
+                          MakeBooleanChecker());
     return tid;
 }
 
@@ -144,12 +153,41 @@ NrRlcAm::DoDispose()
  * RLC SAP
  */
 
+bool
+NrRlcAm::IsDiscardedOnArrival(uint32_t pduSize) const
+{
+    if (m_txonBufferSize + pduSize > m_maxTxBufferSize && m_maxTxBufferSize != 0)
+    {
+        NS_LOG_LOGIC("TxonBuffer is full. RLC SDU discarded");
+        NS_LOG_LOGIC("MaxTxBufferSize = " << m_maxTxBufferSize);
+        NS_LOG_LOGIC("txonBufferSize    = " << m_txonBufferSize);
+        NS_LOG_LOGIC("packet size     = " << pduSize);
+        return true;
+    }
+    return false;
+}
+
+bool
+NrRlcAm::DoAdmitPdcpSdu(Ptr<const Packet> sdu, uint32_t pduSize)
+{
+    NS_LOG_FUNCTION(this << m_rnti << (uint32_t)m_lcid << pduSize);
+    if (!IsDiscardedOnArrival(pduSize))
+    {
+        return true;
+    }
+    m_txDropTrace(sdu);
+    DoTransmitBufferStatusReport();
+    m_bsrTimer.Cancel();
+    m_bsrTimer = Simulator::Schedule(m_bsrTimerValue, &NrRlcAm::ExpireBsrTimer, this);
+    return false;
+}
+
 void
 NrRlcAm::DoTransmitPdcpPdu(Ptr<Packet> p)
 {
     NS_LOG_FUNCTION(this << m_rnti << (uint32_t)m_lcid << p->GetSize());
 
-    if (m_txonBufferSize + p->GetSize() <= m_maxTxBufferSize || (m_maxTxBufferSize == 0))
+    if (!IsDiscardedOnArrival(p->GetSize()))
     {
         /** Store PDCP PDU */
         NrRlcSduStatusTag tag;
@@ -165,10 +203,6 @@ NrRlcAm::DoTransmitPdcpPdu(Ptr<Packet> p)
     else
     {
         // Discard full RLC SDU
-        NS_LOG_LOGIC("TxonBuffer is full. RLC SDU discarded");
-        NS_LOG_LOGIC("MaxTxBufferSize = " << m_maxTxBufferSize);
-        NS_LOG_LOGIC("txonBufferSize    = " << m_txonBufferSize);
-        NS_LOG_LOGIC("packet size     = " << p->GetSize());
         m_txDropTrace(p);
     }
 
@@ -940,8 +974,8 @@ NrRlcAm::DoReceivePdu(NrMacSapUser::ReceivePduParameters rxPduParams)
             auto it = m_rxonBuffer.find(seqNumber.GetValue());
             if (it != m_rxonBuffer.end())
             {
-                NS_ASSERT(!it->second.m_byteSegments.empty());
-                NS_ASSERT_MSG(it->second.m_byteSegments.size() == 1,
+                NS_ASSERT(it->second.m_delivered || !it->second.m_byteSegments.empty());
+                NS_ASSERT_MSG(it->second.m_delivered || it->second.m_byteSegments.size() == 1,
                               "re-segmentation not supported");
                 NS_LOG_LOGIC("PDU segment already received, discarded");
             }
@@ -950,6 +984,12 @@ NrRlcAm::DoReceivePdu(NrMacSapUser::ReceivePduParameters rxPduParams)
                 NS_LOG_LOGIC("Place PDU in the reception buffer ( SN = " << seqNumber << " )");
                 m_rxonBuffer[seqNumber.GetValue()].m_byteSegments.push_back(rxPduParams.p);
                 m_rxonBuffer[seqNumber.GetValue()].m_pduComplete = true;
+                // TS 38.322 clause 5.2.3.2.3: the SDUs that the PDU completes go up at once,
+                // whatever the SNs still missing below it
+                if (m_outOfOrderDelivery)
+                {
+                    DeliverAmdPduOutOfOrder(seqNumber);
+                }
             }
         }
 
@@ -1004,10 +1044,14 @@ NrRlcAm::DoReceivePdu(NrMacSapUser::ReceivePduParameters rxPduParams)
                 int firstVrR = m_vrR.GetValue();
                 while (it != m_rxonBuffer.end() && it->second.m_pduComplete)
                 {
-                    NS_LOG_LOGIC("Reassemble and Deliver ( SN = " << m_vrR << " )");
-                    NS_ASSERT_MSG(it->second.m_byteSegments.size() == 1,
-                                  "Too many segments. PDU Reassembly process didn't work");
-                    ReassembleAndDeliver(it->second.m_byteSegments.front());
+                    // A PDU already delivered out of order only moves the window
+                    if (!it->second.m_delivered)
+                    {
+                        NS_LOG_LOGIC("Reassemble and Deliver ( SN = " << m_vrR << " )");
+                        NS_ASSERT_MSG(it->second.m_byteSegments.size() == 1,
+                                      "Too many segments. PDU Reassembly process didn't work");
+                        ReassembleAndDeliver(it->second.m_byteSegments.front());
+                    }
                     m_rxonBuffer.erase(m_vrR.GetValue());
 
                     m_vrR++;
@@ -1233,6 +1277,7 @@ NrRlcAm::ReestablishRxSide()
     m_reorderingTimer.Cancel();
     m_statusProhibitTimer.Cancel();
     m_rxonBuffer.clear();
+    m_outOfOrderSegments.clear();
     m_keepS0 = nullptr;
     m_reassemblingState = WAITING_S0_FULL;
     // Assign fresh SequenceNumber10 objects rather than raw values:
@@ -1247,6 +1292,31 @@ NrRlcAm::ReestablishRxSide()
     m_vrH = nr::SequenceNumber10(0);
     m_statusPduRequested = false;
     m_statusPduBufferSize = 0;
+}
+
+void
+NrRlcAm::DeliverAmdPduOutOfOrder(nr::SequenceNumber10 seqNumber)
+{
+    NS_LOG_FUNCTION(this << seqNumber);
+
+    PduBuffer& entry = m_rxonBuffer.at(seqNumber.GetValue());
+    NS_ASSERT_MSG(entry.m_byteSegments.size() == 1, "re-segmentation not supported");
+    Ptr<Packet> packet = entry.m_byteSegments.front();
+    // The entry stays in the reception buffer, so that the receiving window, the status reports
+    // and the duplicate detection count the PDU as received, but it no longer holds the bytes
+    entry.m_byteSegments.clear();
+    entry.m_delivered = true;
+
+    NrRlcAmHeader rlcAmHeader;
+    packet->RemoveHeader(rlcAmHeader);
+    const uint8_t framingInfo = rlcAmHeader.GetFramingInfo();
+    std::list<Ptr<Packet>> dataFields;
+    SplitDataFields(rlcAmHeader, packet, dataFields);
+    DeliverDataFieldsOutOfOrder(seqNumber,
+                                dataFields,
+                                (framingInfo & NrRlcAmHeader::NO_FIRST_BYTE) != 0,
+                                (framingInfo & NrRlcAmHeader::NO_LAST_BYTE) != 0,
+                                m_windowSize);
 }
 
 void

@@ -9,6 +9,7 @@
 
 #include "nr-mac-sap.h"
 #include "nr-rlc-sap.h"
+#include "nr-rlc-sequence-number.h"
 
 #include "ns3/nr-export.h"
 #include "ns3/nstime.h"
@@ -20,6 +21,7 @@
 #include "ns3/uinteger.h"
 
 #include <list>
+#include <map>
 
 namespace ns3
 {
@@ -147,6 +149,16 @@ class NR_EXPORT NrRlc : public Object // SimpleRefCount<NrRlc>
     virtual void DoTransmitPdcpPdu(Ptr<Packet> p) = 0;
 
     /**
+     * Whether the entity would buffer a PDCP PDU of the given size now, asked before the PDCP
+     * entity takes the SDU (NrRlcSapProvider::AdmitPdcpSdu). The default takes every PDU.
+     *
+     * @param sdu the PDCP SDU
+     * @param pduSize the size in bytes of the PDCP PDU that the SDU would become
+     * @return true if the entity would buffer the PDU
+     */
+    virtual bool DoAdmitPdcpSdu(Ptr<const Packet> sdu, uint32_t pduSize);
+
+    /**
      * Split the payload of a received RLC PDU into its data fields, as delimited by
      * the length indicators of the (already removed) RLC header.
      *
@@ -186,6 +198,44 @@ class NR_EXPORT NrRlc : public Object // SimpleRefCount<NrRlc>
                         bool firstFieldContinuesSdu,
                         bool lastFieldIsComplete,
                         bool heldSegmentIsUsable);
+
+    /// Segments of SDUs split across PDUs, held by out-of-order delivery until complete
+    struct OutOfOrderSegments
+    {
+        Ptr<Packet> m_head; ///< First data field, continuing the SDU of the previous SN, or null
+        Ptr<Packet> m_tail; ///< Last data field, continued by the next SN, or null (the same
+                            ///< packet as m_head for a PDU carrying only a middle segment)
+    };
+
+    /**
+     * Out-of-order delivery (TS 38.322 clauses 5.2.2.2.3 and 5.2.3.2.3): deliver to the PDCP the
+     * complete SDUs among the data fields of a received PDU at once, and hold the segments at the
+     * edges of the PDU by SN, delivering an SDU segmented across PDUs as soon as all its segments
+     * are held, whatever the order its PDUs arrive in.
+     *
+     * @param seqNumber the SN of the received PDU
+     * @param dataFields the data fields of the PDU, in order, which the call empties
+     * @param firstFieldContinuesSdu whether the first data field continues the SDU of the
+     *        previous SN
+     * @param lastFieldIsIncomplete whether the last data field is continued by the next SN
+     * @param windowSize the maximum number of PDUs an SDU may span
+     */
+    void DeliverDataFieldsOutOfOrder(nr::SequenceNumber10 seqNumber,
+                                     std::list<Ptr<Packet>>& dataFields,
+                                     bool firstFieldContinuesSdu,
+                                     bool lastFieldIsIncomplete,
+                                     uint16_t windowSize);
+
+    /**
+     * Out-of-order delivery: deliver the SDU segmented across the boundary between the PDUs
+     * with SN = boundary - 1 and SN = boundary, if all its segments are held.
+     *
+     * @param boundary the SN of the PDU whose first data field continues the SDU
+     * @param windowSize the maximum number of PDUs an SDU may span
+     */
+    void DeliverSegmentedSdu(uint16_t boundary, uint16_t windowSize);
+
+    std::map<uint16_t, OutOfOrderSegments> m_outOfOrderSegments; ///< Held segments, by SN
 
     NrRlcSapUser* m_rlcSapUser;         ///< RLC SAP user
     NrRlcSapProvider* m_rlcSapProvider; ///< RLC SAP provider

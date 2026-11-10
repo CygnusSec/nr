@@ -1660,8 +1660,35 @@ NrUeRrc::DoRecvRrcConnectionReconfiguration(NrRrcSap::RrcConnectionReconfigurati
             m_srb1 =
                 nullptr; // new instance will be be created within ApplyRadioResourceConfigDedicated
 
+            // The re-establishment of the PDCP entities of the DRBs (TS 38.323 clause 5.1.2),
+            // whose entities the reconfiguration re-creates: a UM DRB delivers its stored SDUs
+            // and starts over, and an AM DRB keeps its state, which the new entity takes over
+            std::map<uint8_t, Ptr<NrPdcp>> amDrbPdcp;
+            for (const auto& [drbid, drb] : m_drbMap)
+            {
+                if (!drb->m_pdcp)
+                {
+                    continue;
+                }
+                if (drb->m_rlc->GetObject<NrRlcAm>())
+                {
+                    amDrbPdcp[drbid] = drb->m_pdcp;
+                }
+                else
+                {
+                    drb->m_pdcp->Reestablish(true);
+                }
+            }
             m_drbMap.clear(); // dispose all DRBs
             ApplyRadioResourceConfigDedicated(msg.radioResourceConfigDedicated);
+            for (const auto& [drbid, oldPdcp] : amDrbPdcp)
+            {
+                auto drbIt = m_drbMap.find(drbid);
+                if (drbIt != m_drbMap.end() && drbIt->second->m_pdcp)
+                {
+                    drbIt->second->m_pdcp->TakeOverStateFrom(oldPdcp);
+                }
+            }
             if (msg.haveNonCriticalExtension)
             {
                 NS_LOG_DEBUG(this << "RNTI " << m_rnti
@@ -2428,6 +2455,8 @@ NrUeRrc::ApplyRadioResourceConfigDedicated(NrRrcSap::RadioResourceConfigDedicate
             Ptr<NrPdcp> pdcp = CreateObject<NrPdcp>();
             pdcp->SetRnti(m_rnti);
             pdcp->SetLcId(lcid);
+            // The default SRB configuration of TS 38.331 clause 9.2.1: t-Reordering is infinity
+            pdcp->SetTReordering(Time::Max());
             pdcp->SetNrPdcpSapUser(m_drbPdcpSapUser);
             pdcp->SetNrRlcSapProvider(rlc->GetNrRlcSapProvider());
             rlc->SetNrRlcSapUser(pdcp->GetNrRlcSapUser());
@@ -2536,9 +2565,18 @@ NrUeRrc::ApplyRadioResourceConfigDedicated(NrRrcSap::RadioResourceConfigDedicate
             // if we are using RLC/SM we don't care of anything above RLC
             if (rlcTypeId != NrRlcSm::GetTypeId())
             {
+                // The PDCP-Config of the DRB (TS 38.331): the UE transmits with the SN of the
+                // uplink and receives with the SN of the downlink. An absent t-Reordering is
+                // infinity
+                const NrRrcSap::PdcpConfig& pdcpConfig = dtamIt->pdcpConfig;
                 Ptr<NrPdcp> pdcp = CreateObject<NrPdcp>();
                 pdcp->SetRnti(m_rnti);
                 pdcp->SetLcId(dtamIt->logicalChannelIdentity);
+                pdcp->SetSnLength(pdcpConfig.snSizeUl, pdcpConfig.snSizeDl);
+                pdcp->SetTReordering(pdcpConfig.tReorderingPresent
+                                         ? MilliSeconds(pdcpConfig.tReorderingMs)
+                                         : Time::Max());
+                pdcp->SetOutOfOrderDelivery(pdcpConfig.outOfOrderDelivery);
                 pdcp->SetNrPdcpSapUser(m_drbPdcpSapUser);
                 pdcp->SetNrRlcSapProvider(rlc->GetNrRlcSapProvider());
                 rlc->SetNrRlcSapUser(pdcp->GetNrRlcSapUser());

@@ -3,14 +3,14 @@ diagram {
    Ue; SrcGnb; TgtGnb;
 
    === Source gNB (state HANDOVER_LEAVING) ===
-   SrcGnb => SrcGnb [label="per AM DRB: GetStatus()\n-> {dlPdcpSn = txSn,\nulPdcpSn = rxSn}"]
-   SrcGnb ->> TgtGnb [label="X2 SN STATUS TRANSFER (AM DRBs only; UM gets none)"]
+   SrcGnb => SrcGnb [label="per AM DRB: GetStatus()\n-> {txCount = TX_NEXT,\nrxCount = RX_DELIV}"]
+   SrcGnb ->> TgtGnb [label="X2 SN STATUS TRANSFER (AM DRBs only; UM gets none),\nCOUNTs as HFN + 12-bit SN"]
    SrcGnb ->> TgtGnb [label="X2-U data forwarding (SendUeData, one per DL packet)"]
 
    === Target gNB ===
-   TgtGnb => TgtGnb [label="recv SN status;\nSetStatus()\nrestores TX/RX SN"]
+   TgtGnb => TgtGnb [label="recv SN status;\nSetStatus()\nrestores TX_NEXT, RX_DELIV"]
    TgtGnb => TgtGnb [label="DoRecvUeData:\ninject forwarded\ndata to PDCP\n(else drop-trace)"]
 
    === UE ===
-   Ue => Ue [label="recreate SRB1 + DRBs\n-> new NrPdcp,\nSN reset to 0"]
+   Ue => Ue [label="recreate SRB1 + DRBs (TS 38.323 5.1.2):\nUM DRB: Reestablish(), stored SDUs up,\nCOUNTs back to 0\nAM DRB: the new NrPdcp takes over\nthe old one (TakeOverStateFrom()),\nCOUNTs carry on"]
 }

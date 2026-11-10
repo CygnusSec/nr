@@ -118,6 +118,24 @@ NrSimpleHelper::InstallUeDevice(NodeContainer c)
     return devices;
 }
 
+Ptr<NrPdcp>
+NrSimpleHelper::GetGnbPdcp() const
+{
+    return m_gnbPdcp;
+}
+
+Ptr<NrPdcp>
+NrSimpleHelper::GetUePdcp() const
+{
+    return m_uePdcp;
+}
+
+Ptr<NrRlc>
+NrSimpleHelper::GetGnbRlc() const
+{
+    return m_gnbRlc;
+}
+
 Ptr<NetDevice>
 NrSimpleHelper::InstallSingleGnbDevice(Ptr<Node> n)
 {
@@ -133,6 +151,9 @@ NrSimpleHelper::InstallSingleGnbDevice(Ptr<Node> n)
     else // m_nrRlcEntityType == RLC_AM
     {
         m_gnbRlc = CreateObject<NrRlcAm>();
+        // The link has no handover, so the PDCP waits for the retransmissions of the RLC AM
+        // however long they take, and every SDU arrives in order
+        m_gnbPdcp->SetTReordering(Time::Max());
     }
 
     m_gnbRlc->SetRnti(11);
@@ -180,6 +201,9 @@ NrSimpleHelper::InstallSingleUeDevice(Ptr<Node> n)
     else // m_nrRlcEntityType == RLC_AM
     {
         m_ueRlc = CreateObject<NrRlcAm>();
+        // The link has no handover, so the PDCP waits for the retransmissions of the RLC AM
+        // however long they take, and every SDU arrives in order
+        m_uePdcp->SetTReordering(Time::Max());
     }
 
     m_ueRlc->SetRnti(21);

@@ -522,6 +522,7 @@ set(test_sources
     test/nr-test-notching.cc
     test/nr-test-numerology-delay.cc
     test/nr-test-numerology-reception.cc
+    test/nr-test-pdcp.cc
     test/nr-test-phy.cc
     test/nr-test-resource-assignment-matrix.cc
     test/nr-test-rlc-am-e2e.cc

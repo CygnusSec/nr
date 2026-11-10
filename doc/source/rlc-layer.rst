@@ -7,24 +7,30 @@
 RLC layer
 *********
 The Radio Link Control (RLC) layer was ported from the |ns3| 'LTE' module (``LteRlc`` became
-``NrRlc``) and then adapted to NR. The model follows the RLC specification originally given for LTE
-in [TS36322]_ (the NR counterpart is [TS38322]_); the data-transfer procedures modelled here are
-common to both. Rather than pointing to the LTE documentation, this section describes the layer as it
-stands in the 'NR' module and notes what changed during the port.
+``NrRlc``) and then adapted to NR. The PDU formats, the concatenation of SDUs and the state
+variables follow the RLC specification originally given for LTE in [TS36322]_, and the delivery to
+the PDCP follows the NR RLC of [TS38322]_: each SDU leaves as soon as it is complete (see below).
+Rather than pointing to the LTE documentation, this section describes the layer as it stands in the
+'NR' module and notes what changed during the port.
 
 The model provides four RLC entity types, sitting between PDCP/RRC (above) and the MAC (below):
 
 * **TM** -- Transparent Mode: no RLC header is added and SDUs are passed through whole. Used by RRC
   to carry control-plane signalling (e.g. broadcast/common channels), not by PDCP.
-* **UM** -- Unacknowledged Mode: segmentation/concatenation, reordering and reassembly, but **no**
+* **UM** -- Unacknowledged Mode: segmentation/concatenation and reassembly, but **no**
   retransmissions and no STATUS PDUs.
 * **AM** -- Acknowledged Mode: adds an ARQ protocol (ACK/NACK, STATUS PDUs, retransmission) on top of
-  the UM-style segmentation and reassembly, providing reliable, in-order delivery.
+  the UM-style segmentation and reassembly, providing reliable delivery.
 * **SM** -- Saturation Mode (``NrRlcSm``, a non-standard model): accepts **no** SDUs from upper
   layers and instead generates RLC PDUs on demand whenever the MAC signals a transmission
   opportunity, simulating an always-full buffer. It is used for radio-only scenarios without an
   EPC/IP stack -- useful for exercising non-real-time QoS schedulers, but not delay-critical ones,
   since it provides no meaningful head-of-line delay information.
+
+UM and AM deliver each SDU as soon as all its bytes are received, without reordering, as the NR RLC
+does ([TS38322]_, clauses 4.2.1.2.3, 4.2.1.3.3 and 4.4). The in-sequence delivery of the LTE RLC,
+with t-Reordering, stays available with their ``OutOfOrderDelivery`` attributes set to false.
+In-order delivery is a function of the :doc:`PDCP <pdcp-layer>` in NR.
 
 Architecture and service interfaces
 ===================================
@@ -155,20 +161,28 @@ WAITING_SI_SF (waiting for a non-start of a SDU).
 
 After checking the FI, the RLC PDU is delivered to PDCP for processing.
 
-The 'NR' UM entity adds an optional **out-of-order delivery** mode (the ``OutOfOrderDelivery``
-attribute), the ``rlc-OutOfOrderDelivery`` of TS 38.322: the complete SDUs of a received PDU are
-delivered at once, whatever its SN, and the segments of an SDU split across PDUs are held by SN
-until all of them are received, in any order, when the SDU is reassembled and delivered. The
-reordering window then only tracks which SNs were received: segments that can no longer be
-completed, because a PDU carrying another segment of their SDU fell behind VR(UR) without being
-received, are discarded. The port also hardens t-Reordering
+The 'NR' UM entity delivers **out of order** by default (the ``OutOfOrderDelivery`` attribute, true
+by default), as [TS38322]_, clauses 5.2.2.2.2 and 5.2.2.2.3, specifies: the complete SDUs of a
+received PDU are delivered at once, whatever its SN, in the order of the data fields of the PDU, and
+the segments of an SDU split across PDUs are held by SN until all of them are received, in any
+order, when the SDU is reassembled and delivered. The reordering window then only tracks which SNs
+were received: segments that can no longer be completed, because a PDU carrying another segment of
+their SDU fell behind VR(UR) without being received, are discarded. The ``ReorderingTimer``
+attribute then plays the role of t-Reassembly ([TS38322]_, clause 5.2.2.2.4): it only discards such
+segments, and no complete SDU waits for it. The state machine above, with t-Reordering, is the
+in-sequence delivery that the entity runs with ``OutOfOrderDelivery`` set to false. The port also
+hardens t-Reordering
 handling so that a partially reassembled SDU that is stranded mid-reassembly when the timer expires
 (or after a 10-bit SN wrap) is discarded rather than corrupted.
 
 RLC AM
 ======
 RLC Acknowledged Mode (``NrRlcAm``) adds an Automatic Repeat reQuest (ARQ) protocol on top of the
-same segmentation/concatenation and reassembly used by UM, providing reliable, in-order delivery.
+same segmentation/concatenation and reassembly used by UM, providing reliable delivery. As in UM,
+the receiver delivers each SDU as soon as all its bytes are received ([TS38322]_, clause 5.2.3.2.3),
+with the ``OutOfOrderDelivery`` attribute of ``NrRlcAm``, true by default. The receiving window,
+t-Reordering and the STATUS reports drive the ARQ as described below either way. With the attribute
+set to false, the receiver delivers in sequence, as the LTE RLC AM does.
 The transmitter keeps a sliding window ``VT(A) .. VT(MS)`` (window size 512), assigns ``SN = VT(S)``
 to each new PDU, and stores a copy in ``m_txedBuffer`` (indexed by SN) until it is acknowledged.
 
@@ -231,9 +245,10 @@ changes:
   entity invokes it once when a PDU reaches ``maxRetxThreshold``, which ``NrUeRrc`` can turn into a
   radio link failure (see RLC AM above). This implements a function the LTE model listed as
   unsupported.
-* **UM out-of-order delivery (new).** The ``OutOfOrderDelivery`` attribute, which reassembles the
-  SDUs from the segments held by SN in any arrival order, plus t-Reordering stale-SDU discard
-  hardening (see RLC UM above).
+* **Out-of-order delivery (new), the default of UM and AM.** The ``OutOfOrderDelivery`` attributes,
+  which deliver each SDU as soon as all its bytes are received and reassemble the SDUs from the
+  segments held by SN in any arrival order, plus t-Reordering stale-SDU discard hardening (see RLC
+  UM and RLC AM above). The LTE RLC delivered in sequence.
 * **MAC-SAP primitive renames.** LTE's ``ReportBufferStatus`` / ``ReportBufferStatusParameters`` are
   named ``BufferStatusReport`` / ``BufferStatusReportParameters`` in NR, the AM attribute
   ``ReportBufferStatusTimer`` is ``BufferStatusReportTimer``, and a periodic-BSR flag
@@ -244,6 +259,7 @@ changes:
   (``nr::SequenceNumber10``); the bit width is unchanged (still 10-bit in both UM and AM).
 
 The RLC service interface (``TransmitPdcpPdu`` / ``ReceivePdcpPdu``), the trace sources (``TxPDU``,
-``RxPDU``, ``TxDrop``) and the per-mode timer defaults are otherwise unchanged from the LTE port. The
-PDCP-discard / packet-delay-budget machinery used by :doc:`PDCP <pdcp-layer>` is also inherited
-unchanged from LTE.
+``RxPDU``, ``TxDrop``) and the per-mode timer defaults are otherwise unchanged from the LTE port.
+The PDCP-discard / packet-delay-budget machinery used by :doc:`PDCP <pdcp-layer>` is also inherited
+from LTE. The service interface adds ``AdmitPdcpSdu``, with which the PDCP entity asks, before it
+takes an SDU, whether that machinery would discard it, so that a discarded SDU gets no PDCP COUNT.
