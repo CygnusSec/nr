@@ -623,6 +623,82 @@ NrRlcAmStatusTriggerTestCase::DoRun()
 /**
  * @ingroup tests
  *
+ * @brief The data that a STATUS PDU leaves is reported to the MAC at once.
+ *
+ * The STATUS PDU has priority over data PDUs (TS 38.322 clause 5.2.3.1.1), so it can take a
+ * transmission opportunity that the MAC granted for the data. The SDU that waits is RLC data
+ * volume (clause 5.5), so the entity reports it right away instead of waiting for the next SDU
+ * or for its BSR timer.
+ */
+class NrRlcAmStatusLeavesDataTestCase : public NrRlcTestCaseBase
+{
+  public:
+    NrRlcAmStatusLeavesDataTestCase()
+        : NrRlcTestCaseBase("Test RLC AM TX: the data that a STATUS PDU leaves is reported")
+    {
+    }
+
+  private:
+    void DoRun() override;
+};
+
+namespace
+{
+
+/// MAC SAP provider capturing the PDUs and the buffer status reports of the entity under test
+class NrRlcTestReportMac : public NrRlcTestCaptureMac
+{
+  public:
+    void BufferStatusReport(BufferStatusReportParameters params) override
+    {
+        m_reports.push_back(params);
+    }
+
+    std::vector<BufferStatusReportParameters> m_reports; ///< reports in the order they came
+};
+
+} // namespace
+
+void
+NrRlcAmStatusLeavesDataTestCase::DoRun()
+{
+    Ptr<NrRlcAm> rlc = CreateObject<NrRlcAm>();
+    NrRlcTestReportMac mac;
+    rlc->SetNrMacSapProvider(&mac);
+    NrRlcTestSduSink sink;
+    rlc->SetNrRlcSapUser(sink.GetSapUser());
+
+    // A polled data PDU from the peer triggers a STATUS report, and an SDU of 35 bytes waits
+    DeliverAmDataPdu(rlc, 0, 20, true);
+    QueueSdus(rlc, {{0xab, 35}});
+    const auto reportsBefore = mac.m_reports.size();
+
+    // The MAC grants an opportunity sized for the SDU, and the STATUS PDU takes it
+    GrantTxOpportunities(rlc, 39, 1);
+    NS_TEST_ASSERT_MSG_EQ(mac.m_pdus.size(), 1, "one PDU goes out");
+    NrRlcAmHeader header;
+    mac.m_pdus.at(0)->PeekHeader(header);
+    NS_TEST_ASSERT_MSG_EQ(header.IsControlPdu(), true, "the STATUS PDU goes out first");
+
+    // The SDU is reported at once, with no STATUS PDU left to send
+    NS_TEST_ASSERT_MSG_GT(mac.m_reports.size(),
+                          reportsBefore,
+                          "the entity reports what the STATUS PDU left");
+    NS_TEST_ASSERT_MSG_EQ(mac.m_reports.back().txQueueSize, 35, "the waiting SDU is reported");
+    NS_TEST_ASSERT_MSG_EQ(mac.m_reports.back().statusPduSize, 0, "the STATUS PDU went out");
+
+    // The next opportunity carries the SDU
+    GrantTxOpportunities(rlc, 39, 1);
+    NS_TEST_ASSERT_MSG_EQ(mac.m_pdus.size(), 2, "the SDU goes in the next opportunity");
+    mac.m_pdus.at(1)->PeekHeader(header);
+    NS_TEST_ASSERT_MSG_EQ(header.IsDataPdu(), true, "as a data PDU");
+
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup tests
+ *
  * @brief Conformance-style test of AM polling (TS 38.523-1 clause 7.1.2.3.6,
  * adapted to this 36.322-style entity).
  *
@@ -787,6 +863,7 @@ class NrRlcAmStatusTestSuite : public TestSuite
         AddTestCase(new NrRlcAmStatusTriggerTestCase(), Duration::QUICK);
         AddTestCase(new NrRlcAmPollingTestCase(), Duration::QUICK);
         AddTestCase(new NrRlcAmWindowTestCase(), Duration::QUICK);
+        AddTestCase(new NrRlcAmStatusLeavesDataTestCase(), Duration::QUICK);
     }
 };
 
