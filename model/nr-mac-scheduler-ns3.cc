@@ -158,6 +158,28 @@ NrMacSchedulerNs3::GetTypeId()
                           MakeUintegerAccessor(&NrMacSchedulerNs3::SetUlCtrlSyms,
                                                &NrMacSchedulerNs3::GetUlCtrlSyms),
                           MakeUintegerChecker<uint8_t>())
+            .AddAttribute("TddDirectionType",
+                          "Type of the policy that shares the symbols of F slots between DL and "
+                          "UL data. See NrMacSchedulerTddDirection.",
+                          TypeIdValue(NrMacSchedulerTddDirectionSlotSwitching::GetTypeId()),
+                          MakeTypeIdAccessor(&NrMacSchedulerNs3::SetTddDirection),
+                          MakeTypeIdChecker())
+            .AddAttribute("DiscountUlGrantsFromBsr",
+                          "Whether a BSR is discounted of the data of the UL grants already issued "
+                          "for later slots, which the UE still had when it built the BSR. It "
+                          "avoids granting data twice, but those grants also serve data that "
+                          "arrives in the meantime, so the median UL delay increases",
+                          BooleanValue(true),
+                          MakeBooleanAccessor(&NrMacSchedulerNs3::m_discountUlGrantsFromBsr),
+                          MakeBooleanChecker())
+            .AddAttribute("SwitchingGapSymbols",
+                          "Number of symbols left unused between DL and UL in a slot with both, "
+                          "for the switching time of the UE and its timing advance (3GPP TS "
+                          "38.211, clause 4.3.2). It must cover the transition time and twice the "
+                          "propagation delay when the channel has a propagation delay model.",
+                          UintegerValue(0),
+                          MakeUintegerAccessor(&NrMacSchedulerNs3::m_switchingGapSymbols),
+                          MakeUintegerChecker<uint8_t>())
             .AddAttribute("SrsSymbols",
                           "Number of symbols allocated for UL SRS",
                           UintegerValue(1),
@@ -353,6 +375,16 @@ void
 NrMacSchedulerNs3::SetRachUlGrantMcs(uint8_t v)
 {
     m_rachUlGrantMcs = v;
+}
+
+void
+NrMacSchedulerNs3::SetTddDirection(const TypeId& type)
+{
+    NS_LOG_FUNCTION(this);
+    ObjectFactory factory;
+    factory.SetTypeId(type);
+    m_tddDirection = DynamicCast<NrMacSchedulerTddDirection>(factory.Create());
+    NS_ASSERT(m_tddDirection != nullptr);
 }
 
 void
@@ -660,6 +692,8 @@ NrMacSchedulerNs3::DoCschedUeReleaseReq(
     NS_ABORT_IF(itUe == m_ueMap.end());
 
     m_schedulerSrs->RemoveUe(itUe->second->m_srsOffset);
+    m_ulBacklog.erase(itUe->first);
+    m_ulGrantsInFlight.erase(itUe->first);
     m_ueMap.erase(itUe);
     std::erase(m_srList, params.m_rnti);
 
@@ -879,6 +913,31 @@ NrMacSchedulerNs3::BSRReceivedFromUe(const MacCeElement& bsr)
     // no longer owed: from here on the uplink allocation follows the reported buffer.
     UeInfoOf(*itUe)->m_srBytesPending = 0;
 
+    // The UE took the data of a grant out of its buffer when it got the DCI, right before it
+    // built the BSR of that TB. So the BSR still has the data of the grants for later slots.
+    std::array<uint32_t, 4> inFlight{};
+    auto grants = m_ulGrantsInFlight.find(bsr.m_rnti);
+    if (m_discountUlGrantsFromBsr && bsr.m_sfnSf && grants != m_ulGrantsInFlight.end())
+    {
+        auto& list = grants->second;
+        while (!list.empty() && list.front().first.Normalize() <= bsr.m_sfnSf->Normalize())
+        {
+            list.pop_front();
+        }
+        uint64_t bytes = 0;
+        for (const auto& [slot, tbSize] : list)
+        {
+            bytes += tbSize;
+        }
+        for (uint8_t lcg = 0; lcg < 4 && bytes > 0; ++lcg)
+        {
+            const uint64_t reported =
+                NrMacShortBsrCe::FromLevelToBytes(bsr.m_macCeValue.m_bufferStatus.at(lcg));
+            inFlight[lcg] = static_cast<uint32_t>(std::min(bytes, reported));
+            bytes -= inFlight[lcg];
+        }
+    }
+
     // The UE only notifies the buf size as sum of all components.
     // see nr-ue-mac.cc:395
     for (uint8_t lcg = 0; lcg < 4; ++lcg)
@@ -901,7 +960,7 @@ NrMacSchedulerNs3::BSRReceivedFromUe(const MacCeElement& bsr)
                                            << " size " << bufSize);
         }
 
-        itLcg->second->UpdateInfo(bufSize);
+        itLcg->second->UpdateInfo(bufSize > inFlight[lcg] ? bufSize - inFlight[lcg] : 0);
     }
 }
 
@@ -2178,7 +2237,7 @@ NrMacSchedulerNs3::DoScheduleUl(const std::vector<UlHarqInfo>& ulHarqFeedback,
     uint8_t dataSymPerSlot = m_macSchedSapUser->GetSymbolsPerSlot() - m_ulCtrlSymbols;
     if (type == LteNrTddSlotType::F)
     { // if it's a type F, we have to consider DL CTRL symbols, otherwise, don't
-        dataSymPerSlot -= m_dlCtrlSymbols;
+        dataSymPerSlot -= m_dlCtrlSymbols + m_switchingGapSymbols;
     }
 
     ActiveHarqMap activeUlHarq;
@@ -2307,10 +2366,17 @@ NrMacSchedulerNs3::DoScheduleUl(const std::vector<UlHarqInfo>& ulHarqFeedback,
         ScheduleUlDataInRetxSpans(&activeUlUe, ulSymAvail, allocInfo);
     }
 
-    if (ulSymAvail > 0 && !activeUlUe.empty())
+    // Refreshed in every F slot, as it tracks for how long the UL backlogs have been waiting
+    const uint8_t dlReservedSym =
+        type == LteNrTddSlotType::F
+            ? m_tddDirection->GetDlSymbolsToReserve(GetTddDirectionContext(ulSymAvail))
+            : 0;
+    NS_ASSERT(dlReservedSym <= ulSymAvail);
+    const uint8_t ulDataSymAvail = ulSymAvail - dlReservedSym;
+    if (ulDataSymAvail > 0 && !activeUlUe.empty())
     {
         uint8_t usedUl =
-            DoScheduleUlData(&ulAssignationStartPoint, ulSymAvail, activeUlUe, allocInfo);
+            DoScheduleUlData(&ulAssignationStartPoint, ulDataSymAvail, activeUlUe, allocInfo);
         NS_LOG_INFO("For the slot " << ulSfn << " reserved " << static_cast<uint32_t>(usedUl)
                                     << " symbols for UL data tx");
         ulSymAvail -= usedUl;
@@ -2337,6 +2403,12 @@ NrMacSchedulerNs3::DoScheduleUl(const std::vector<UlHarqInfo>& ulHarqFeedback,
                 alloc.m_dci->m_type == DciInfoElementTdma::MSG3)
             {
                 NS_LOG_INFO("Placed the above allocation in the CQI map");
+                if (alloc.m_dci->m_type == DciInfoElementTdma::DATA && alloc.m_dci->m_rv == 0)
+                {
+                    m_ulBacklog[alloc.m_dci->m_rnti].granted += alloc.m_dci->m_tbSize;
+                    m_ulGrantsInFlight[alloc.m_dci->m_rnti].emplace_back(ulSfn,
+                                                                         alloc.m_dci->m_tbSize);
+                }
                 allocations.emplace_back(alloc.m_dci->m_rnti,
                                          alloc.m_dci->m_tbSize,
                                          alloc.m_dci->m_symStart,
@@ -2368,6 +2440,118 @@ NrMacSchedulerNs3::DoScheduleUl(const std::vector<UlHarqInfo>& ulHarqFeedback,
     NS_ASSERT(m_ulAllocationMap.at(ulSfn.GetEncoding()).m_totUlSym == totUlSym);
 
     return dataSymPerSlot - ulSymAvail;
+}
+
+NrMacSchedulerTddDirection::Context
+NrMacSchedulerNs3::GetTddDirectionContext(uint8_t symAvail)
+{
+    NrMacSchedulerTddDirection::Context context;
+    context.symAvail = symAvail;
+    context.now = Simulator::Now();
+    context.dlSymbolsKnown = true;
+
+    const uint32_t rbs = GetBandwidthInRbg() * GetNumRbPerRbg();
+    double dlSymbols = 0;
+    for (const auto& [rnti, ue] : m_ueMap)
+    {
+        uint64_t ueDlBytes = 0;
+        for (const auto& [lcgId, lcg] : NrMacSchedulerUeInfo::GetDlLCG(ue))
+        {
+            ueDlBytes += lcg->GetTotalSize();
+            for (const auto lcId : lcg->GetLCId())
+            {
+                if (lcg->GetTotalSizeOfLC(lcId) == 0)
+                {
+                    continue;
+                }
+                const auto& lc = lcg->GetLC(lcId);
+                if (lc->m_delayBudget.IsStrictlyPositive())
+                {
+                    const uint16_t hol = std::max(lc->m_rlcTransmissionQueueHolDelay,
+                                                  lc->m_rlcRetransmissionHolDelay);
+                    context.dlUrgency =
+                        std::max(context.dlUrgency,
+                                 MilliSeconds(hol).GetSeconds() / lc->m_delayBudget.GetSeconds());
+                }
+            }
+        }
+        context.dlBytes += ueDlBytes;
+        if (ueDlBytes > 0)
+        {
+            const auto tbPerSymbol = m_dlAmc->CalculateTbSize(ue->m_dlMcs, ue->m_dlRank, rbs);
+            if (ue->m_dlCqi.m_wbCqi == 0 || tbPerSymbol == 0)
+            {
+                context.dlSymbolsKnown = false;
+            }
+            else
+            {
+                dlSymbols += static_cast<double>(ueDlBytes) / tbPerSymbol;
+            }
+        }
+
+        uint64_t ueUlBytes = 0;
+        Time ulBudget = Time::Max();
+        for (const auto& [lcgId, lcg] : NrMacSchedulerUeInfo::GetUlLCG(ue))
+        {
+            ueUlBytes += lcg->GetTotalSize();
+            for (const auto lcId : lcg->GetLCId())
+            {
+                if (lcg->GetTotalSizeOfLC(lcId) == 0)
+                {
+                    continue;
+                }
+                const auto& budget = lcg->GetLC(lcId)->m_delayBudget;
+                if (budget.IsStrictlyPositive())
+                {
+                    ulBudget = std::min(ulBudget, budget);
+                }
+            }
+        }
+        context.ulBytes += ueUlBytes;
+
+        // A BSR has no delay information, so the bytes are served in order of first report, and
+        // the head of line is the oldest report not fully granted yet
+        auto& backlog = m_ulBacklog[rnti];
+        const uint64_t reported = backlog.granted + ueUlBytes;
+        if (reported > backlog.reported)
+        {
+            backlog.reported = reported;
+            backlog.reports.emplace_back(context.now, reported);
+        }
+        while (!backlog.reports.empty() && backlog.reports.front().second <= backlog.granted)
+        {
+            backlog.reports.pop_front();
+        }
+        if (ueUlBytes == 0)
+        {
+            backlog.reports.clear();
+            backlog.reported = backlog.granted;
+        }
+        else if (ulBudget != Time::Max() && !backlog.reports.empty())
+        {
+            context.ulUrgency = std::max(
+                context.ulUrgency,
+                (context.now - backlog.reports.front().first).GetSeconds() / ulBudget.GetSeconds());
+        }
+    }
+
+    for (const auto& harq : m_dlHarqToRetransmit)
+    {
+        // The buffer can hold feedback of a UE that was released, until it is merged again
+        const auto ueIt = m_ueMap.find(harq.m_rnti);
+        if (ueIt == m_ueMap.end())
+        {
+            continue;
+        }
+        const auto& process = ueIt->second->m_dlHarq.Find(harq.m_harqProcessId)->second;
+        if (process.m_active && process.m_dciElement)
+        {
+            context.dlBytes += process.m_dciElement->m_tbSize;
+            dlSymbols += process.m_dciElement->m_numSym;
+        }
+    }
+    context.dlSymbols = static_cast<uint8_t>(std::min(std::ceil(dlSymbols), 255.0));
+    return context;
 }
 
 uint8_t
@@ -2567,6 +2751,10 @@ NrMacSchedulerNs3::DoScheduleDl(const std::vector<DlHarqInfo>& dlHarqFeedback,
     NS_ASSERT(activeDlUe != nullptr);
 
     uint8_t dataSymPerSlot = m_macSchedSapUser->GetSymbolsPerSlot() - m_dlCtrlSymbols;
+    if (ulAllocations.m_totUlSym > 0)
+    {
+        dataSymPerSlot -= m_switchingGapSymbols;
+    }
 
     uint8_t dlSymAvail = dataSymPerSlot - ulAllocations.m_totUlSym;
     PointInFTPlane dlAssignationStartPoint(0, m_dlCtrlSymbols);

@@ -859,6 +859,7 @@ NrGnbMac::DoReportMacCeToScheduler(nr::MacCeListElement_s bsr)
 
     MacCeElement mce;
     mce.m_rnti = bsr.m_rnti;
+    mce.m_sfnSf = m_currentSlot;
     mce.m_macCeValue.m_bufferStatus = bsr.m_macCeValue.m_bufferStatus;
     mce.m_macCeValue.m_crnti = bsr.m_macCeValue.m_crnti;
     mce.m_macCeValue.m_phr = bsr.m_macCeValue.m_phr;

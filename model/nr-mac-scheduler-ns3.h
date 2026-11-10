@@ -9,6 +9,7 @@
 #include "nr-mac-harq-vector.h"
 #include "nr-mac-scheduler-cqi-management.h"
 #include "nr-mac-scheduler-lcg.h"
+#include "nr-mac-scheduler-tdd-direction.h"
 #include "nr-mac-scheduler-ue-info.h"
 #include "nr-mac-scheduler.h"
 #include "nr-phy-mac-common.h"
@@ -16,6 +17,7 @@
 #include "ns3/nr-export.h"
 #include "ns3/traced-callback.h"
 
+#include <deque>
 #include <functional>
 #include <list>
 #include <memory>
@@ -464,6 +466,12 @@ class NR_EXPORT NrMacSchedulerNs3 : public NrMacScheduler
     void SetLcSched(const TypeId& type);
 
     /**
+     * @brief Set the policy that shares the symbols of F slots between DL and UL data
+     * @param type the TypeId of a subclass of NrMacSchedulerTddDirection
+     */
+    void SetTddDirection(const TypeId& type);
+
+    /**
      * @brief Set the starting value for the UL MCS
      * @param v the value
      */
@@ -842,6 +850,13 @@ class NR_EXPORT NrMacSchedulerNs3 : public NrMacScheduler
     void ScheduleUl(const NrMacSchedSapProvider::SchedUlTriggerReqParameters& params,
                     const std::vector<UlHarqInfo>& ulHarqInfo);
 
+    /**
+     * @brief Collect the state of the cell for the policy of the F slots
+     * @param symAvail symbols available for new UL data
+     * @return the state of the cell
+     */
+    NrMacSchedulerTddDirection::Context GetTddDirectionContext(uint8_t symAvail);
+
     uint8_t AppendCtrlSym(uint8_t symStart,
                           uint8_t numSymToAllocate,
                           DciInfoElementTdma::DciFormat mode,
@@ -1149,12 +1164,13 @@ class NR_EXPORT NrMacSchedulerNs3 : public NrMacScheduler
      */
     std::vector<uint16_t> m_msg3RetxList;
 
-    uint16_t m_bandwidth{0};         //!< Bandwidth in number of RBG
-    uint8_t m_dlCtrlSymbols{0};      //!< DL ctrl symbols (attribute)
-    uint8_t m_ulCtrlSymbols{0};      //!< UL ctrl symbols (attribute)
-    uint8_t m_srsCtrlSymbols{0};     //!< SRS symbols (attribute)
-    bool m_enableSrsInUlSlots{true}; //!< SRS allowed in UL slots (attribute)
-    bool m_enableSrsInFSlots{true};  //!< SRS allowed in F slots (attribute)
+    uint16_t m_bandwidth{0};          //!< Bandwidth in number of RBG
+    uint8_t m_dlCtrlSymbols{0};       //!< DL ctrl symbols (attribute)
+    uint8_t m_ulCtrlSymbols{0};       //!< UL ctrl symbols (attribute)
+    uint8_t m_srsCtrlSymbols{0};      //!< SRS symbols (attribute)
+    uint8_t m_switchingGapSymbols{0}; //!< Symbols between DL and UL in a slot (attribute)
+    bool m_enableSrsInUlSlots{true};  //!< SRS allowed in UL slots (attribute)
+    bool m_enableSrsInFSlots{true};   //!< SRS allowed in F slots (attribute)
 
     std::vector<bool> m_dlNotchedRbgsMask; //!< The mask of notched (blank) RBGs for the DL
     std::vector<bool> m_ulNotchedRbgsMask; //!< The mask of notched (blank) RBGs for the UL
@@ -1165,6 +1181,21 @@ class NR_EXPORT NrMacSchedulerNs3 : public NrMacScheduler
     Ptr<NrMacSchedulerLcAlgorithm>
         m_schedLc;        //!< Pointer to an instance of the LC scheduling algorithm
     TypeId m_schedLcType; //!< Type of the LC scheduling algorithm
+    Ptr<NrMacSchedulerTddDirection> m_tddDirection; //!< Policy of the F slots
+
+    /// What the gNB knows about the age of the UL backlog of a UE
+    struct UlBacklogAge
+    {
+        uint64_t granted{0};  ///< Bytes granted so far
+        uint64_t reported{0}; ///< Bytes known so far, granted or not
+        std::deque<std::pair<Time, uint64_t>>
+            reports; ///< When the reported bytes increased, and what they increased to
+    };
+
+    std::map<uint16_t, UlBacklogAge> m_ulBacklog; //!< Age of the UL backlog of each UE
+    bool m_discountUlGrantsFromBsr{true}; //!< Whether BSRs are discounted of UL grants (attribute)
+    /// UL grants of new data of each UE not known to be used yet: their slots and TB sizes
+    std::map<uint16_t, std::deque<std::pair<SfnSf, uint32_t>>> m_ulGrantsInFlight;
 
     uint32_t m_srsSlotCounter{0}; //!< Counter for UL slots
 
