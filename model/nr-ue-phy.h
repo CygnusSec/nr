@@ -782,6 +782,18 @@ class NR_EXPORT NrUePhy : public NrPhy
      * @see DlData
      * @see UlData
      */
+    /**
+     * @brief Get how early UL transmissions start so that they arrive aligned at the gNB
+     *
+     * Slots start at the same simulation time at the UE and the gNB, so the one-way delay is
+     * what makes a UL symbol arrive on time. It is the same as the T_TA of 3GPP TS 38.211, clause
+     * 4.3.1, of twice the delay before the DL frame as received by the UE. It is assumed to be
+     * known by the UE, without timing advance commands.
+     *
+     * @return the propagation delay to the gNB, or 0 without a propagation delay model
+     */
+    Time GetTimingAdvance() const;
+
     void StartVarTti(const std::shared_ptr<DciInfoElementTdma>& dci);
 
     /**

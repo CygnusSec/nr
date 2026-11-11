@@ -697,6 +697,41 @@ the rewards of all active UEs, :math:`r` is the instantaneous achievable data ra
 the spectrum efficiency and the channel bandwidth, :math:`\gamma` is a configurable parameter, and :math:`R(\tau)`
 is the past average data rate of the UE.
 
+Direction of flexible slots
+===========================
+
+UL is scheduled ahead of DL (see `Timing relations`_), so the DL data of an F slot gets the symbols that the UL data left free. The attribute ``NrMacSchedulerNs3::TddDirectionType`` selects the policy, derived from ``NrMacSchedulerTddDirection``, that decides how many of those symbols new UL data must leave for the DL. 3GPP TS 38.213, clause 11.1, leaves the direction of flexible symbols to the gNB, through its scheduling DCIs. HARQ retransmissions, UL control, SRS and random access are placed before the policy is consulted.
+
+The available policies are:
+
+* ``NrMacSchedulerTddDirectionUlFirst``: new UL data can take every symbol. It starves the DL under a saturated UL, and is mostly useful to reproduce the behavior of previous versions.
+* ``NrMacSchedulerTddDirectionBacklogRatio``: every F slot is split according to the DL share of the backlog of the cell, rounded up, reserving at most half of the symbols, since a UE that sent a scheduling request needs a grant that fits a transport block. A large DL packet at a low MCS can take several slots at this limited share.
+* ``NrMacSchedulerTddDirectionSlotSwitching`` (the default): F slots take turns over time. The DL gets a turn when its share of the backlog adds up to a slot, or after waiting for ``MaxDlWait`` (1 ms by default), but never two turns in a row. With ``UseDlEstimate`` (true by default), a turn only takes the symbols estimated for the DL backlog, as long as every UE with DL backlog has reported a CQI, leaving the others to UL. This is called *hybrid* below. Without it, a turn takes the whole slot, called *whole-slot* below.
+* ``NrMacSchedulerTddDirectionQos``: as ``SlotSwitching``, but the turn goes to the direction closest to violating its delay budget, with the head of line delay over the delay budget as its urgency. A BSR has no delay information, so the UL head of line delay is estimated at the gNB, from when the reported bytes not granted yet first showed up in a BSR.
+
+Every F slot has DL and UL control symbols, so it has a DL to UL switch whatever the policy does. Hence, a whole-slot turn does not save a switching gap (``NrMacSchedulerNs3::SwitchingGapSymbols``).
+
+The table below compares the policies, as the percentages of DL and UL packets delivered in 1 s of UDP traffic, averaged over 3 runs. Each of the four UEs of a 100 MHz cell, with an all-F pattern and a gap of 1 symbol, sends 50 Mbit/s of UL and receives 1 Mbit/s of DL, unless noted otherwise.
+
+.. table:: F slot policies: DL and UL packets delivered (%)
+   :name: tab-tdd-direction-policies
+
+   ======================================= ========= ============ =========== ========= =========
+   Scenario                                UlFirst   BacklogRatio Whole-slot  Hybrid    Qos
+   ======================================= ========= ============ =========== ========= =========
+   Numerology 0                            100, 17   100, 17      100, 13     100, 17   100, 17
+   Numerology 1                            42, 55    100, 55      100, 39     100, 54   100, 54
+   Numerology 2                            9, 86     100, 85      100, 85     100, 86   100, 85
+   Numerology 3 (gap of 2 symbols)         42, 100   100, 100     100, 100    100, 100  100, 100
+   Numerology 2, both directions saturated 0, 85     39, 46       42, 43      42, 43    41, 44
+   Numerology 1, 9000 byte DL packets      36, 55    100, 59      100, 38     100, 46   100, 46
+   Numerology 1, DL at MCS 2               41, 55    100, 55      100, 32     100, 40   100, 40
+   ======================================= ========= ============ =========== ========= =========
+
+Hybrid is the default since it does not starve either direction, and it keeps the UL capacity of ``BacklogRatio`` at low numerologies, where whole-slot turns cost a large part of it. ``BacklogRatio`` delivers somewhat more UL with large DL packets or a low DL MCS, at the cost of DL delay: in the last scenario, the 95th percentile of the DL delay was 26 ms with it, and 9 ms with hybrid. These results come from few runs, and at numerology 1 the UL share of a policy varied between runs by over 20 percentage points, so small differences are not significant.
+
+The UL percentages of the saturated scenarios are not the capacity of the cell. A UE gets at most what its last BSR reported per feedback round of a few slots, and the default ``NrRlcUm::MaxTxBufferSize`` of 10 kB caps that report, so slots are left idle. This mostly limits numerologies 0 and 1, whose slots are longer: with a buffer of 200 kB, hybrid delivered all the UL of the numerology 0, 1 and 2 scenarios, and of the scenarios with 9000 byte DL packets and DL at MCS 2. A larger buffer is no default, though: under overload, it queued up to 80 ms of delay.
+
 Timing relations
 ================
 The 'NR' module supports flexible scheduling and DL HARQ Feedback timings in the

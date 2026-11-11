@@ -14,6 +14,7 @@
 
 #include "beam-manager.h"
 #include "nr-ch-access-manager.h"
+#include "nr-gnb-net-device.h"
 #include "nr-radio-bearer-tag.h"
 #include "nr-ue-net-device.h"
 #include "nr-ue-power-control.h"
@@ -22,8 +23,10 @@
 #include "ns3/double.h"
 #include "ns3/enum.h"
 #include "ns3/log.h"
+#include "ns3/mobility-model.h"
 #include "ns3/node.h"
 #include "ns3/pointer.h"
+#include "ns3/propagation-delay-model.h"
 #include "ns3/simulator.h"
 
 #include <algorithm>
@@ -1045,6 +1048,10 @@ NrUePhy::FinishSlotProcessing(const SfnSf& s, bool nrAllocationExists)
     m_currSlotAllocInfo.m_varTtiAllocInfo.pop_front();
 
     auto nextVarTtiStart = GetSymbolPeriod() * allocation.m_dci->m_symStart;
+    if (allocation.m_dci->m_format == DciInfoElementTdma::UL)
+    {
+        nextVarTtiStart = Max(nextVarTtiStart - GetTimingAdvance(), Time(0));
+    }
 
     auto ctrlMsgs = PopCurrentSlotCtrlMsgs();
     if (m_netDevice)
@@ -1286,6 +1293,23 @@ NrUePhy::UlData(const std::shared_ptr<DciInfoElementTdma>& dci)
     return varTtiDuration;
 }
 
+Time
+NrUePhy::GetTimingAdvance() const
+{
+    const auto device = DynamicCast<NrUeNetDevice>(m_netDevice);
+    if (!device || !device->GetTargetGnb() || !m_spectrumPhy->GetSpectrumChannel())
+    {
+        return Time(0);
+    }
+    const auto delayModel = m_spectrumPhy->GetSpectrumChannel()->GetPropagationDelayModel();
+    if (!delayModel)
+    {
+        return Time(0);
+    }
+    return delayModel->GetDelay(device->GetNode()->GetObject<MobilityModel>(),
+                                device->GetTargetGnb()->GetNode()->GetObject<MobilityModel>());
+}
+
 void
 NrUePhy::StartVarTti(const std::shared_ptr<DciInfoElementTdma>& dci)
 {
@@ -1317,6 +1341,13 @@ NrUePhy::StartVarTti(const std::shared_ptr<DciInfoElementTdma>& dci)
         varTtiDuration = UlData(dci);
     }
 
+    // A DL allocation ends when its signal does, so that the DCI of the DL CTRL is known before
+    // moving on to the next allocation. The slot boundaries are not affected by the delay.
+    if (dci->m_format == DciInfoElementTdma::DL)
+    {
+        varTtiDuration = Min(varTtiDuration + GetTimingAdvance(),
+                             m_lastSlotStart + GetSlotPeriod() - Simulator::Now());
+    }
     Simulator::Schedule(varTtiDuration, &NrUePhy::EndVarTti, this, dci);
 }
 
@@ -1363,6 +1394,16 @@ NrUePhy::EndVarTti(const std::shared_ptr<DciInfoElementTdma>& dci)
 
         Time nextVarTtiStart = GetSymbolPeriod() * allocation.m_dci->m_symStart;
         Time nextVarTtiTime = nextVarTtiStart + m_lastSlotStart;
+        // The DL arrives late by the propagation delay, while the UL leaves early to arrive on
+        // time at the gNB
+        if (allocation.m_dci->m_format == DciInfoElementTdma::UL)
+        {
+            nextVarTtiTime -= GetTimingAdvance();
+        }
+        else
+        {
+            nextVarTtiTime += GetTimingAdvance();
+        }
         Time delay = nextVarTtiTime - Simulator::Now();
 
         // During an inter-frequency handover the UE re-tunes to a different BWP
