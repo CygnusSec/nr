@@ -600,36 +600,28 @@ NrSpectrumPhy::GetTxPowerSpectralDensity()
 Ptr<MatrixBasedChannelModel::Complex3DVector>
 NrSpectrumPhy::CreateSpectrumChannelMatrix(const Ptr<SpectrumSignalParameters> params) const
 {
-    auto txAntenna = DynamicCast<PhasedArrayModel>(params->txPhy->GetAntenna());
-    auto rxAntenna = DynamicCast<PhasedArrayModel>(GetAntenna());
-    NS_ABORT_MSG_UNLESS(txAntenna && rxAntenna, "Only phased antenna array models are supported.");
-
-    auto txAntennaPorts = txAntenna->GetNumPorts();
-    auto rxAntennaPorts = rxAntenna->GetNumPorts();
-    NS_ASSERT_MSG(txAntennaPorts == 1 && rxAntennaPorts == 1,
-                  "The conversion only fits to a single antenna port in Tx and Rx");
-
-    Ptr<const SpectrumValue> rxPsd = params->psd;
-    uint32_t nRb = rxPsd->GetValuesN();
-    Ptr<MatrixBasedChannelModel::Complex3DVector> channelSpct =
-        Create<MatrixBasedChannelModel::Complex3DVector>(rxAntennaPorts, txAntennaPorts, nRb);
-    auto rxRb = rxPsd->ConstValuesBegin();
-    size_t iRb = 0;
-    while (rxRb != rxPsd->ConstValuesEnd())
+    // A single TX and RX port, with |H|^2 per RB equal to the received PSD, as in the matrices of
+    // the phased-array channel models. This does not depend on the transmitter, which may not be
+    // an NrSpectrumPhy (e.g., a coexisting technology).
+    // On a spatial channel the MIMO processing uses the antenna ports, so they must match the
+    // 1x1 matrix. On a non-spatial channel the ports are not used.
+    auto channel = GetSpectrumChannel();
+    if (!channel || channel->GetPhasedArraySpectrumPropagationLossModel())
     {
-        if (*rxRb != 0.0)
-        {
-            auto sqrtvit = sqrt(*rxRb);
-            for (size_t u = 0; u < rxAntennaPorts; u++)
-            {
-                for (size_t s = 0; s < txAntennaPorts; s++)
-                {
-                    channelSpct->Elem(u, s, iRb) = sqrtvit;
-                }
-            }
-        }
-        rxRb++;
-        iRb++;
+        auto rxAntenna = DynamicCast<PhasedArrayModel>(GetAntenna());
+        auto txAntenna =
+            params->txPhy ? DynamicCast<PhasedArrayModel>(params->txPhy->GetAntenna()) : nullptr;
+        NS_ABORT_MSG_IF(
+            (rxAntenna && rxAntenna->GetNumPorts() != 1) ||
+                (txAntenna && txAntenna->GetNumPorts() != 1),
+            "A signal without a channel matrix supports only 1 antenna port at TX and RX");
+    }
+    Ptr<const SpectrumValue> rxPsd = params->psd;
+    auto channelSpct = Create<MatrixBasedChannelModel::Complex3DVector>(1, 1, rxPsd->GetValuesN());
+    size_t iRb = 0;
+    for (auto rxRb = rxPsd->ConstValuesBegin(); rxRb != rxPsd->ConstValuesEnd(); ++rxRb, ++iRb)
+    {
+        channelSpct->Elem(0, 0, iRb) = std::sqrt(*rxRb);
     }
     return channelSpct;
 }
