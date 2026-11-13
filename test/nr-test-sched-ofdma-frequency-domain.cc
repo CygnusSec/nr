@@ -231,7 +231,7 @@ NrSchedOfdmaMcsTestCase::SetUserData(uint16_t rnti,
 void
 NrSchedOfdmaMcsTestCase::DoRun()
 {
-    Config::SetDefault("ns3::NrPmSearch::SubbandSize", UintegerValue(1));
+    Config::SetDefault("ns3::NrUePhy::SubbandSize", UintegerValue(1));
     Config::SetDefault("ns3::NrMacSchedulerNs3::McsCsiSource", StringValue(m_mcsCsiSource));
     Ptr<NrMacSchedulerOfdma> scheduler = CreateObject<NrMacSchedulerOfdmaRR>();
 

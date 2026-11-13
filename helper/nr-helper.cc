@@ -129,16 +129,16 @@ NrHelper::GetTypeId()
             .AddConstructor<NrHelper>()
             .AddAttribute(
                 "CsiFeedbackFlags",
-                "Signals and measurements that will be used for CQI feedback if available."
-                "CQI_PDSCH_SISO imply SISO feedback."
-                "CQI_PSDCH_MIMO and CQI_CSI_IM imply MIMO feedback."
-                "Supported configurations are: CQI_PDSCH_MIMO = 1, CQI_CSI_RS = 2, "
-                "CQI_PDSCH_MIMO|CQI_CSI_RS = 3, "
-                "CQI_CSI_RS|CQI_CSI_IM = 6, CQI_PDSCH_MIMO|CQI_CSI_RS|CQI_CSI_IM = 7, and "
-                "CQI_PDSCH_SISO = 8.",
+                "Signals and measurements used for the DL CQI feedback. "
+                "Valid with any channel: CQI_PDSCH_SISO = 8, CQI_CSI_RS = 2, and "
+                "CQI_CSI_RS|CQI_CSI_IM = 6. "
+                "Valid only with a spatial channel (with a phased-array spectrum propagation "
+                "loss model): CQI_PDSCH_MIMO = 1, CQI_PDSCH_MIMO|CQI_CSI_RS = 3, and "
+                "CQI_PDSCH_MIMO|CQI_CSI_RS|CQI_CSI_IM = 7.",
                 UintegerValue(CQI_PDSCH_SISO),
-                MakeUintegerAccessor(&NrHelper::m_csiFeedbackFlags),
-                MakeUintegerChecker<uint8_t>(0x0, 0x08))
+                MakeUintegerAccessor(&NrHelper::SetCsiFeedbackFlags,
+                                     &NrHelper::GetCsiFeedbackFlags),
+                MakeUintegerChecker<uint8_t>())
             .AddAttribute("PmSearchMethod",
                           "Type of the precoding matrix search method.",
                           TypeIdValue(NrPmSearchFull::GetTypeId()),
@@ -451,6 +451,11 @@ NrHelper::CreateUePhy(const Ptr<Node>& n,
 
     Ptr<NrMimoChunkProcessor> pDataMimo{nullptr};
     auto phasedChannel = bwp->GetChannel()->GetPhasedArraySpectrumPropagationLossModel();
+    NS_ABORT_MSG_IF(
+        !phasedChannel && (m_csiFeedbackFlags & CQI_PDSCH_MIMO),
+        "NrHelper::CsiFeedbackFlags with CQI_PDSCH_MIMO needs a spatial channel (with a "
+        "phased-array spectrum propagation loss model). With a non-spatial channel, "
+        "use CQI_PDSCH_SISO, CQI_CSI_RS, or CQI_CSI_RS|CQI_CSI_IM.");
     if (phasedChannel)
     {
         pDataMimo = Create<NrMimoChunkProcessor>();
@@ -462,22 +467,22 @@ NrHelper::CreateUePhy(const Ptr<Node>& n,
             // Report DL CQI, PMI, RI (channel quality, MIMO precoding matrix and rank indicators)
             pDataMimo->AddCallback(MakeCallback(&NrUePhy::PdschMimoReceived, phy));
         }
-
-        if (m_csiFeedbackFlags & CQI_CSI_RS)
+    }
+    // On non-spatial channels, NrSpectrumPhy supplies a 1x1 channel matrix for CSI-RS and CSI-IM
+    if (m_csiFeedbackFlags & CQI_CSI_RS)
+    {
+        Ptr<NrMimoChunkProcessor> pCsiRs = Create<NrMimoChunkProcessor>();
+        pCsiRs->AddCallback(MakeCallback(&NrUePhy::CsiRsReceived, phy));
+        channelPhy->AddCsiRsMimoChunkProcessor(pCsiRs);
+        // currently, CSI_IM can be enabled only if CSI-RS is enabled
+        if (m_csiFeedbackFlags & CQI_CSI_IM)
         {
-            Ptr<NrMimoChunkProcessor> pCsiRs = Create<NrMimoChunkProcessor>();
-            pCsiRs->AddCallback(MakeCallback(&NrUePhy::CsiRsReceived, phy));
-            channelPhy->AddCsiRsMimoChunkProcessor(pCsiRs);
-            // currently, CSI_IM can be enabled only if CSI-RS is enabled
-            if (m_csiFeedbackFlags & CQI_CSI_IM)
-            {
-                Ptr<NrMimoChunkProcessor> pCsiIm = Create<NrMimoChunkProcessor>();
-                pCsiIm->AddCallback(MakeCallback(&NrUePhy::CsiImEnded, phy));
-                channelPhy->AddCsiImMimoChunkProcessor(pCsiIm);
-            }
+            Ptr<NrMimoChunkProcessor> pCsiIm = Create<NrMimoChunkProcessor>();
+            pCsiIm->AddCallback(MakeCallback(&NrUePhy::CsiImEnded, phy));
+            channelPhy->AddCsiImMimoChunkProcessor(pCsiIm);
         }
     }
-    if (!phasedChannel || (m_csiFeedbackFlags == CQI_PDSCH_SISO))
+    if (m_csiFeedbackFlags == CQI_PDSCH_SISO)
     {
         // SISO CQI feedback
         pData->AddCallback(MakeCallback(&NrUePhy::GenerateDlCqiReport, phy));
@@ -747,7 +752,7 @@ NrHelper::CreateGnbPhy(const Ptr<Node>& n,
         channelPhy->SetBeamManager(beamManager);
     }
     phy->InstallSpectrumPhy(channelPhy); // finally let know phy that there is this spectrum phy
-    if ((m_csiFeedbackFlags & CQI_CSI_RS) && phasedChannel)
+    if (m_csiFeedbackFlags & CQI_CSI_RS)
     {
         phy->EnableCsiRs();
     }
@@ -1290,7 +1295,13 @@ NrHelper::RegisterUeAtGnb(const Ptr<NrUeNetDevice>& ueNetDev, const Ptr<NrGnbNet
     for (uint32_t i = 0; i < gnbNetDev->GetCcMapSize(); ++i)
     {
         gnbNetDev->GetPhy(i)->RegisterUe(ueNetDev->GetImsi(), ueNetDev);
-        if (IsMimoFeedbackEnabled())
+        // On non-spatial channels the channel matrix is 1x1, so the UE computes the CQI without a
+        // precoding matrix search
+        bool phasedChannel = gnbNetDev->GetPhy(i)
+                                 ->GetSpectrumPhy()
+                                 ->GetSpectrumChannel()
+                                 ->GetPhasedArraySpectrumPropagationLossModel() != nullptr;
+        if (IsMimoFeedbackEnabled() && phasedChannel)
         {
             // Initialize parameters for MIMO precoding matrix search (PMI feedback)
             auto pmSearch = m_pmSearchFactory.Create<NrPmSearch>();
@@ -2298,13 +2309,13 @@ NrHelper::SetupMimoPmi(const NrHelper::MimoPmiParams& mp)
     SetPmSearchAttribute("RankLimit", UintegerValue(mp.rankLimit));
     SetPmSearchAttribute("RankThreshold", DoubleValue(mp.rankThreshold));
     SetPmSearchAttribute("RankTechnique", StringValue(mp.rankTechnique));
-    SetPmSearchAttribute("SubbandSize", UintegerValue(mp.subbandSize));
     SetPmSearchAttribute("DownsamplingTechnique", StringValue(mp.downsamplingTechnique));
     if (searchTypeId == NrPmSearchFull::GetTypeId() ||
         searchTypeId.GetParent() == NrPmSearchFull::GetTypeId())
     {
         SetPmSearchAttribute("CodebookType", TypeIdValue(TypeId::LookupByName(mp.fullSearchCb)));
     }
+    SetUePhyAttribute("SubbandSize", UintegerValue(mp.subbandSize));
 }
 
 void
@@ -2319,18 +2330,29 @@ NrHelper::SetupInitialAssoc(const NrHelper::InitialAssocParams& params)
 bool
 NrHelper::IsMimoFeedbackEnabled() const
 {
-    if (m_csiFeedbackFlags == CQI_PDSCH_SISO)
-    {
-        return false;
-    }
-    if ((m_csiFeedbackFlags == CQI_PDSCH_MIMO) || (m_csiFeedbackFlags == CQI_CSI_RS) ||
-        (m_csiFeedbackFlags == (CQI_PDSCH_MIMO | CQI_CSI_RS)) ||
-        (m_csiFeedbackFlags == (CQI_PDSCH_MIMO | CQI_CSI_RS | CQI_CSI_IM)) ||
-        (m_csiFeedbackFlags == (CQI_CSI_RS | CQI_CSI_IM)))
-    {
-        return true;
-    }
-    NS_ABORT_MSG("Unsupported NrHelper::CsiFeedbackFlags combination");
+    return m_csiFeedbackFlags != CQI_PDSCH_SISO;
+}
+
+void
+NrHelper::SetCsiFeedbackFlags(uint8_t flags)
+{
+    NS_ABORT_MSG_UNLESS(flags == CQI_PDSCH_SISO || flags == CQI_PDSCH_MIMO || flags == CQI_CSI_RS ||
+                            flags == (CQI_PDSCH_MIMO | CQI_CSI_RS) ||
+                            flags == (CQI_CSI_RS | CQI_CSI_IM) ||
+                            flags == (CQI_PDSCH_MIMO | CQI_CSI_RS | CQI_CSI_IM),
+                        "Unsupported NrHelper::CsiFeedbackFlags combination "
+                            << +flags
+                            << ". Supported: CQI_PDSCH_SISO = 8, CQI_CSI_RS = 2, "
+                               "CQI_CSI_RS|CQI_CSI_IM = 6, and, only with a spatial channel, "
+                               "CQI_PDSCH_MIMO = 1, CQI_PDSCH_MIMO|CQI_CSI_RS = 3, and "
+                               "CQI_PDSCH_MIMO|CQI_CSI_RS|CQI_CSI_IM = 7.");
+    m_csiFeedbackFlags = flags;
+}
+
+uint8_t
+NrHelper::GetCsiFeedbackFlags() const
+{
+    return m_csiFeedbackFlags;
 }
 
 } // namespace ns3

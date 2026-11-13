@@ -116,6 +116,15 @@ class NR_EXPORT NrUePhy : public NrPhy
      */
     double GetAlphaCovMat() const;
     /**
+     * @brief Set the size of the CQI and PMI subbands
+     * @param subbandSize the subband size, in PRBs
+     */
+    void SetSubbandSize(uint8_t subbandSize);
+    /**
+     * @return the size of the CQI and PMI subbands, in PRBs
+     */
+    uint8_t GetSubbandSize() const;
+    /**
      * @brief Sets CSI-IM duration in the number of OFDM symbols, if enabled
      * @param csiImDuration the duration of CSI-IM if enabled, see NrHelper
      */
@@ -520,6 +529,11 @@ class NR_EXPORT NrUePhy : public NrPhy
     /// @param pmiUpdateParams struct that defines if WB/SB PMIs need to be updated
     void GenerateDlCqiReportMimo(const NrMimoSignal& cqiMimoFeedbackSignal,
                                  NrPmSearch::PmiUpdate pmiUpdateParams);
+
+    /// @brief Generate the DL wideband and subband CQI of a 1x1 channel, without a precoding
+    /// matrix search (rank 1, no PMI)
+    /// @param csiFeedbackSignal the 1x1 channel and the interference covariance matrices
+    void GenerateDlCqiReportSiso(const NrMimoSignal& csiFeedbackSignal);
 
     /**
      * @return The type of the CSI feedback
@@ -1061,6 +1075,7 @@ class NR_EXPORT NrUePhy : public NrPhy
     Time m_lastCsiRsMimoSignalTime{Seconds(0.0)}; //!< Time when the last CSI-RS signal is received
     NrCovMat m_avgIntCovMat;                      //!< Averaged interference covariance matrix
     double m_alphaCovMat = {0.1};                 //!< Moving average alpha parameter
+    uint8_t m_subbandSize{1};                     //!< Size of the CQI and PMI subbands, in PRBs
     uint8_t m_csiImDuration = {1}; //!< Duration of CSI-IM is enabled, see NrHelper for enabling it
     /**
      * The `DlDataSinr` trace source (DlDataSinrTracedCallback): effective DL data SINR used for

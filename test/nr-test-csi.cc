@@ -484,11 +484,11 @@ NrCsiTestCase::DoRun()
     Config::SetDefault("ns3::NrMacSchedulerNs3::McsCsiSource",
                        EnumValue<NrMacSchedulerUeInfo::McsCsiSource>(m_params.m_mcsCsiSource));
     Config::SetDefault("ns3::NrPmSearch::RankLimit", UintegerValue(4));
-    Config::SetDefault("ns3::NrPmSearch::SubbandSize", UintegerValue(16));
     Config::SetDefault("ns3::NrPmSearch::SubbandCqiClamping",
                        BooleanValue(m_params.m_subbandCqiClamping));
     Config::SetDefault("ns3::NrPmSearchFull::CodebookType",
                        TypeIdValue(TypeId::LookupByName("ns3::NrCbTypeOneSp")));
+    Config::SetDefault("ns3::NrUePhy::SubbandSize", UintegerValue(16));
 
     NrHelper::AntennaParams apUe;
     NrHelper::AntennaParams apGnb;
@@ -934,9 +934,9 @@ NrCsiRsAfterRadioLinkFailureTestCase::DoRun()
     RngSeedManager::SetSeed(1);
     RngSeedManager::SetRun(1);
     Config::SetDefault("ns3::NrPmSearch::RankLimit", UintegerValue(4));
-    Config::SetDefault("ns3::NrPmSearch::SubbandSize", UintegerValue(16));
     Config::SetDefault("ns3::NrPmSearchFull::CodebookType",
                        TypeIdValue(TypeId::LookupByName("ns3::NrCbTypeOneSp")));
+    Config::SetDefault("ns3::NrUePhy::SubbandSize", UintegerValue(16));
     // Fast radio link failure detection
     Config::SetDefault("ns3::NrUeRrc::N310", UintegerValue(1));
     Config::SetDefault("ns3::NrUeRrc::N311", UintegerValue(1));
@@ -1096,9 +1096,9 @@ NrCsiRsAfterCellChangeTestCase::DoRun()
     RngSeedManager::SetSeed(1);
     RngSeedManager::SetRun(1);
     Config::SetDefault("ns3::NrPmSearch::RankLimit", UintegerValue(4));
-    Config::SetDefault("ns3::NrPmSearch::SubbandSize", UintegerValue(16));
     Config::SetDefault("ns3::NrPmSearchFull::CodebookType",
                        TypeIdValue(TypeId::LookupByName("ns3::NrCbTypeOneSp")));
+    Config::SetDefault("ns3::NrUePhy::SubbandSize", UintegerValue(16));
     // Fast radio link failure detection for the connection-loss variant. The handover
     // variant disables it instead (long T310): the commanded handover sends the UE to a
     // cell whose DL ctrl is weaker than the source's at the UE position (both gNB panels
@@ -1415,9 +1415,9 @@ NrCsiRsPropagationDelayTestCase::DoRun()
     RngSeedManager::SetSeed(1);
     RngSeedManager::SetRun(1);
     Config::SetDefault("ns3::NrPmSearch::RankLimit", UintegerValue(4));
-    Config::SetDefault("ns3::NrPmSearch::SubbandSize", UintegerValue(16));
     Config::SetDefault("ns3::NrPmSearchFull::CodebookType",
                        TypeIdValue(TypeId::LookupByName("ns3::NrCbTypeOneSp")));
+    Config::SetDefault("ns3::NrUePhy::SubbandSize", UintegerValue(16));
 
     NodeContainer gnbContainer(1);
     NodeContainer ueContainer(1);

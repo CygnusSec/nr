@@ -751,11 +751,15 @@ class NR_EXPORT NrSpectrumPhy : public SpectrumPhy
     bool IsOnlySrs(const std::list<Ptr<NrControlMessage>>& ctrlMsgList);
 
     /**
-     * @brief Function that is called when the rx signal does not contain an expected channel
-     * matrix. Currently, this function is only used for compatibility with the current API,
-     * as the spectrum channel is not actually used in the case of a single stream.
-     * @param params the signal parameters which contains the spectrum channel matrix
-     * @returns the channel matrix
+     * @brief Build a channel matrix for a received signal that has none, so that it can be
+     * used in the MIMO processing. The matrix has 1 TX and 1 RX port, and its |H|^2 per RB is the
+     * received PSD, as in the matrices of the phased-array channel models.
+     *
+     * On a spatial channel, aborts if the TX or RX antenna is a PhasedArrayModel with more than
+     * 1 port.
+     *
+     * @param params the signal parameters
+     * @returns the 1x1 channel matrix
      */
     Ptr<MatrixBasedChannelModel::Complex3DVector> CreateSpectrumChannelMatrix(
         const Ptr<SpectrumSignalParameters> params) const;

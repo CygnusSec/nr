@@ -885,7 +885,9 @@ main(int argc, char* argv[])
     Config::SetDefault("ns3::NrHelper::CsiFeedbackFlags", UintegerValue(CQI_CSI_RS | CQI_CSI_IM));
     Config::SetDefault("ns3::NrHelper::PmSearchMethod", StringValue("ns3::NrPmSearchFull"));
     Config::SetDefault("ns3::NrPmSearchFull::CodebookType", StringValue("ns3::NrCbTypeOneSp"));
-    Config::SetDefault("ns3::NrPmSearch::SubbandSize", UintegerValue(8));
+
+    // Subband size of the CQI and PMI reports
+    Config::SetDefault("ns3::NrUePhy::SubbandSize", UintegerValue(8));
 
     // Config::SetDefault ("ns3::NrRlcUm::MaxTxBufferSize", UintegerValue(999999999));
     // Config::SetDefault ("ns3::NrRlcUmLowLat::MaxTxBufferSize", UintegerValue(999999999))
