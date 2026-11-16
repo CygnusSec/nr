@@ -2274,7 +2274,20 @@ NrUeRrc::ApplyRadioResourceConfigDedicatedSecondaryCarrier(
 
     for (auto& scell : nonCec.sCellToAddModList)
     {
-        uint8_t ccId = scell.sCellIndex;
+        // sCellIndex numbers the gNB's carriers; the UE's bandwidth parts can be
+        // more numerous or in another order, so the carrier is found by its ARFCN
+        auto phyIt = std::find_if(m_cphySapProvider.begin(),
+                                  m_cphySapProvider.end(),
+                                  [arfcn = scell.cellIdentification.dlCarrierFreq](auto& phy) {
+                                      return phy->GetArfcn() == arfcn;
+                                  });
+        if (phyIt == m_cphySapProvider.end())
+        {
+            NS_LOG_WARN("Secondary carrier with ARFCN " << scell.cellIdentification.dlCarrierFreq
+                                                        << " has no matching local BWP; skipping");
+            continue;
+        }
+        auto ccId = std::distance(m_cphySapProvider.begin(), phyIt);
 
         uint16_t physCellId = scell.cellIdentification.physCellId;
         uint16_t ulBand =
