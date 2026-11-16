@@ -12,6 +12,7 @@
 
 #include "nr-ue-rrc.h"
 
+#include "bwp-manager-algorithm.h"
 #include "nr-common.h"
 #include "nr-device-registry.h"
 #include "nr-pdcp.h"
@@ -1593,6 +1594,17 @@ NrUeRrc::DoRecvRrcConnectionReconfiguration(NrRrcSap::RrcConnectionReconfigurati
                 {
                     m_clearBwpOutputLinksFn();
                 }
+                // Likewise the QoS flow mappings learned from the previous
+                // cell: the target advertises only the flows it assigns, and
+                // any other flow would stay on a BWP of the cell just left
+                if (m_updateQosFlowBwpFn)
+                {
+                    for (auto fiveQi : m_rrcMappedQosFlows)
+                    {
+                        m_updateQosFlowBwpFn(fiveQi, BwpManagerAlgorithm::NO_BWP_ASSIGNED);
+                    }
+                }
+                m_rrcMappedQosFlows.clear();
                 SetPrimaryDlIndex(std::distance(m_cphySapProvider.begin(), dlIt));
                 SetPrimaryUlIndex(std::distance(m_cphySapProvider.begin(), ulIt));
             }
@@ -2388,6 +2400,7 @@ NrUeRrc::ApplyServingCellBwpConfig(const NrRrcSap::RadioResourceConfigDedicated&
             const auto pairIt = m_rrcBwpPairings.find(bwpId);
             const auto ulBwpId = pairIt != m_rrcBwpPairings.end() ? pairIt->second : bwpId;
             m_updateQosFlowBwpFn(mapping.fiveQi, ulBwpId);
+            m_rrcMappedQosFlows.insert(mapping.fiveQi);
         }
     }
 }
