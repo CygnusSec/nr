@@ -12,8 +12,11 @@
 #include "nr-pm-search.h"
 #include "nr-ue-cphy-sap.h"
 
+#include "ns3/event-id.h"
 #include "ns3/nr-export.h"
 #include "ns3/traced-callback.h"
+
+#include <list>
 
 namespace ns3
 {
@@ -999,6 +1002,7 @@ class NR_EXPORT NrUePhy : public NrPhy
     uint64_t m_imsi{0};    ///< The IMSI of the UE
     std::unordered_map<uint8_t, uint32_t>
         m_harqIdToK1Map; //!< Map that holds the K1 delay for each Harq process id
+    std::list<EventId> m_dlHarqFeedbackEvents; //!< DL HARQ feedback waiting for its slot
 
     int64_t m_numRbPerRbg{
         -1}; //!< number of resource blocks within the channel bandwidth, this parameter is

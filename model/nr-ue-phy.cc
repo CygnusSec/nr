@@ -1478,13 +1478,18 @@ NrUePhy::EnqueueDlHarqFeedback(const DlHarqInfo& m)
                                            << m_currentSlot);
 
     Time event = m_lastSlotStart + (GetSlotPeriod() * k1It->second);
+    m_dlHarqFeedbackEvents.remove_if([](const EventId& e) { return e.IsExpired(); });
     if (event <= Simulator::Now())
     {
-        Simulator::ScheduleNow(&NrUePhy::DoSendControlMessageNow, this, msg);
+        m_dlHarqFeedbackEvents.push_back(
+            Simulator::ScheduleNow(&NrUePhy::DoSendControlMessageNow, this, msg));
     }
     else
     {
-        Simulator::Schedule(event - Simulator::Now(), &NrUePhy::DoSendControlMessageNow, this, msg);
+        m_dlHarqFeedbackEvents.push_back(Simulator::Schedule(event - Simulator::Now(),
+                                                             &NrUePhy::DoSendControlMessageNow,
+                                                             this,
+                                                             msg));
     }
 }
 
@@ -1516,9 +1521,20 @@ NrUePhy::DoReset()
 {
     NS_LOG_FUNCTION(this);
     m_raPreambleId = 255; // value out of range
+    // The cell being left keeps scheduling the old RNTI until it releases the
+    // UE context; the RNTI for the next cell is set when it is assigned
+    m_rnti = 0;
     m_isConnected = false;
     ResetCsiMeasurements();
     PurgeStaleSlotAllocInfo();
+    // Control messages for the cell being left have no receiver, and after a
+    // handover the output link that carried them to the UL carrier may be gone
+    for (auto& event : m_dlHarqFeedbackEvents)
+    {
+        event.Cancel();
+    }
+    m_dlHarqFeedbackEvents.clear();
+    InitializeMessageList();
 }
 
 void
