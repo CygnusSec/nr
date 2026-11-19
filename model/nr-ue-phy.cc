@@ -25,6 +25,7 @@
 #include "ns3/node.h"
 #include "ns3/pointer.h"
 #include "ns3/simulator.h"
+#include "ns3/uinteger.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -133,6 +134,17 @@ NrUePhy::GetTypeId()
                           BooleanValue(false),
                           MakeBooleanAccessor(&NrUePhy::SetEnableUplinkPowerControl),
                           MakeBooleanChecker())
+            .AddAttribute("UlPanelSwitchSriCount",
+                          "Number of consecutive UL grants whose SRI indicates the same "
+                          "panel, other than the current UL panel, after which that panel "
+                          "becomes the UL panel (NrSpectrumPhy::SetActiveUlPanel). This "
+                          "approximates a separate UL beam indication by the gNB. The DL "
+                          "panel is not changed. The default 1 follows every SRI at once; "
+                          "larger values add hysteresis against ping-pong. 0 disables the "
+                          "switch, so that the SRI only selects the panel of each PUSCH.",
+                          UintegerValue(1),
+                          MakeUintegerAccessor(&NrUePhy::m_ulPanelSwitchSriCount),
+                          MakeUintegerChecker<uint32_t>())
             .AddAttribute("WbPmiUpdateInterval",
                           "Wideband PMI update interval",
                           TimeValue(NR_DEFAULT_PMI_INTERVAL_WB),
@@ -454,6 +466,17 @@ void
 NrUePhy::ProcessSrsDci(const SfnSf& ulSfnSf, const std::shared_ptr<DciInfoElementTdma>& dciInfoElem)
 {
     NS_LOG_FUNCTION(this);
+    // Remember the panel of the SRS resource, to follow it when the resource is indicated
+    // by the SRI of a UL grant
+    if (dciInfoElem->m_srsPanelId != NrSrsResource::ANY_PANEL)
+    {
+        NS_ABORT_MSG_IF(dciInfoElem->m_srsPanelId >= m_spectrumPhy->GetNumPanels(),
+                        "SRS resource " << +dciInfoElem->m_srsResourceId
+                                        << " is associated with panel "
+                                        << +dciInfoElem->m_srsPanelId << ", but the UE has only "
+                                        << +m_spectrumPhy->GetNumPanels() << " panel(s)");
+        m_srsResourcePanel[dciInfoElem->m_srsResourceId] = dciInfoElem->m_srsPanelId;
+    }
     // Instruct PHY for transmitting the SRS
     if (ulSfnSf == m_currentSlot)
     {
@@ -1100,16 +1123,25 @@ NrUePhy::UlSrs(const std::shared_ptr<DciInfoElementTdma>& dci)
     }
     SetSubChannelsForTransmission(channelRbs, dci->m_numSym);
 
+    // Sound with the panel associated with the SRS resource, or with the UL panel; the
+    // panel in use is restored at the end of the var TTI
+    m_spectrumPhy->SetPanelOverride(dci->m_srsPanelId != NrSrsResource::ANY_PANEL
+                                        ? dci->m_srsPanelId
+                                        : m_spectrumPhy->GetActiveUlPanel());
+
     std::list<Ptr<NrControlMessage>> srsMsg;
     Ptr<NrSrsMessage> srs = Create<NrSrsMessage>();
     srs->SetSourceBwpArfcn(DoGetArfcn());
+    srs->SetRNTI(dci->m_rnti);
+    srs->SetSrsResourceId(dci->m_srsResourceId);
     srsMsg.emplace_back(srs);
     Time varTtiDuration = GetSymbolPeriod() * dci->m_numSym;
 
     m_phyTxedCtrlMsgsTrace(m_currentSlot, GetCellId(), dci->m_rnti, GetBwpId(), *srsMsg.begin());
     m_spectrumPhy->StartTxUlControlFrames(srsMsg, varTtiDuration - NanoSeconds(1.0));
 
-    NS_LOG_DEBUG("UE" << m_rnti << " TXing UL SRS frame for symbols " << +dci->m_symStart << "-"
+    NS_LOG_DEBUG("UE" << m_rnti << " TXing UL SRS resource " << +dci->m_srsResourceId
+                      << " frame for symbols " << +dci->m_symStart << "-"
                       << +(dci->m_symStart + dci->m_numSym - 1) << "\t start " << Simulator::Now()
                       << " end " << (Simulator::Now() + varTtiDuration - NanoSeconds(1.0)));
 
@@ -1174,6 +1206,7 @@ NrUePhy::UlCtrl(const std::shared_ptr<DciInfoElementTdma>& dci)
         m_txPower = m_powerControl->GetPucchTxPower(channelRbs.size());
     }
     SetSubChannelsForTransmission(channelRbs, dci->m_numSym);
+    m_spectrumPhy->SetPanelOverride(m_spectrumPhy->GetActiveUlPanel());
 
     NS_LOG_DEBUG("UE" << m_rnti << " TXing UL CTRL frame for symbols " << +dci->m_symStart << "-"
                       << +(dci->m_symStart + dci->m_numSym - 1) << "\t start " << Simulator::Now()
@@ -1243,6 +1276,29 @@ NrUePhy::UlData(const std::shared_ptr<DciInfoElementTdma>& dci)
             (FromRBGBitmaskToRBAssignment(dci->m_rbgBitmask)).size());
     }
     SetSubChannelsForTransmission(FromRBGBitmaskToRBAssignment(dci->m_rbgBitmask), dci->m_numSym);
+    NS_ASSERT_MSG(!dci->m_ulTpmi || dci->m_precMats,
+                  "UL DCI indicates a TPMI without the corresponding precoding matrix");
+    if (dci->m_ulTpmi)
+    {
+        NS_LOG_DEBUG("UE" << m_rnti << " PUSCH precoded with TPMI " << *dci->m_ulTpmi << ", rank "
+                          << +dci->m_rank);
+    }
+    // Transmit with the panel of the SRS resource indicated by the SRI, since the
+    // precoder of the grant was computed on the channel sounded by that resource;
+    // otherwise with the UL panel. The panel in use is restored at the end of the var TTI.
+    std::optional<uint8_t> sriPanel;
+    if (dci->m_sri)
+    {
+        auto itPanel = m_srsResourcePanel.find(*dci->m_sri);
+        if (itPanel != m_srsResourcePanel.end())
+        {
+            sriPanel = itPanel->second;
+            NS_LOG_DEBUG("UE" << m_rnti << " transmitting PUSCH with panel " << +*sriPanel
+                              << " (SRI " << +*dci->m_sri << ")");
+            UpdateUlPanelFromSri(*sriPanel);
+        }
+    }
+    m_spectrumPhy->SetPanelOverride(sriPanel.value_or(m_spectrumPhy->GetActiveUlPanel()));
     std::list<Ptr<NrControlMessage>> ctrlMsg;
     Ptr<PacketBurst> pktBurst = GetPacketBurst(m_currentSlot, dci->m_symStart, dci->m_rnti);
     if (pktBurst && pktBurst->GetNPackets() > 0)
@@ -1287,6 +1343,33 @@ NrUePhy::UlData(const std::shared_ptr<DciInfoElementTdma>& dci)
 }
 
 void
+NrUePhy::UpdateUlPanelFromSri(uint8_t sriPanel)
+{
+    NS_LOG_FUNCTION(this << +sriPanel);
+    if (m_ulPanelSwitchSriCount == 0 || sriPanel == m_spectrumPhy->GetActiveUlPanel())
+    {
+        m_sriPanelCandidate.reset();
+        m_sriPanelCount = 0;
+        return;
+    }
+    if (m_sriPanelCandidate != sriPanel)
+    {
+        m_sriPanelCandidate = sriPanel;
+        m_sriPanelCount = 0;
+    }
+    if (++m_sriPanelCount >= m_ulPanelSwitchSriCount)
+    {
+        NS_LOG_INFO("UE" << m_rnti << " switches the UL panel from "
+                         << +m_spectrumPhy->GetActiveUlPanel() << " to " << +sriPanel << " after "
+                         << m_sriPanelCount << " grants; DL panel stays "
+                         << +m_spectrumPhy->GetActivePanel());
+        m_spectrumPhy->SetActiveUlPanel(sriPanel);
+        m_sriPanelCandidate.reset();
+        m_sriPanelCount = 0;
+    }
+}
+
+void
 NrUePhy::StartVarTti(const std::shared_ptr<DciInfoElementTdma>& dci)
 {
     NS_LOG_FUNCTION(this);
@@ -1327,6 +1410,9 @@ NrUePhy::EndVarTti(const std::shared_ptr<DciInfoElementTdma>& dci)
     NS_LOG_DEBUG("DCI started at symbol "
                  << static_cast<uint32_t>(dci->m_symStart) << " which lasted for "
                  << static_cast<uint32_t>(dci->m_numSym) << " symbols finished");
+
+    // Go back to the active panel, in case an SRS or a PUSCH used another one
+    m_spectrumPhy->SetPanelOverride(std::nullopt);
 
     if (m_tryToPerformLbt)
     {
@@ -1519,6 +1605,19 @@ NrUePhy::DoReset()
     m_isConnected = false;
     ResetCsiMeasurements();
     PurgeStaleSlotAllocInfo();
+    ResetUlPanel();
+}
+
+void
+NrUePhy::ResetUlPanel()
+{
+    NS_LOG_FUNCTION(this);
+    if (m_spectrumPhy)
+    {
+        m_spectrumPhy->SetActiveUlPanel(std::nullopt);
+    }
+    m_sriPanelCandidate.reset();
+    m_sriPanelCount = 0;
 }
 
 void

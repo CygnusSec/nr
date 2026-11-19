@@ -79,6 +79,9 @@ class NR_EXPORT NrMacSchedSapProvider
         SfnSf m_sfnSf;            //!< SfnSf
         uint8_t m_symStart;       //!< Sym start of the transmission to which this CQI refers to
         struct UlCqiInfo m_ulCqi; //!< UL CQI
+        std::map<uint16_t, UlMimoInfo>
+            m_ulMimoInfo; //!< Per-RNTI UL MIMO feedback (rank + precoder), empty when UL MIMO is
+                          //!< disabled or degraded to rank 1
     };
 
     /**

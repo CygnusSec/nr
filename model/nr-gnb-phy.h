@@ -13,10 +13,12 @@
 #include "nr-mimo-chunk-processor.h"
 #include "nr-phy-sap.h"
 #include "nr-phy.h"
+#include "nr-pm-search.h"
 
 #include "ns3/nr-export.h"
 
 #include <functional>
+#include <map>
 
 namespace ns3
 {
@@ -310,6 +312,53 @@ class NR_EXPORT NrGnbPhy : public NrPhy
     void GenerateMimoDataCqiReport(const std::vector<MimoSinrChunk>& mimoChunks);
 
     /**
+     * @brief Set the factory used to create a per-UE uplink precoding-matrix search.
+     *
+     * When set (by the helper, only for phased-array antennas with UL MIMO
+     * enabled), the gNB lazily creates one NrPmSearch per UE (keyed by RNTI) on the
+     * first PUSCH received from that UE, and uses it to compute a UL rank and
+     * precoding matrix from the PUSCH channel estimate. This mirrors the DL, where
+     * each NrUePhy owns its own NrPmSearch, with the gNB acting as the receiver and
+     * the UE as the transmitter. Keeping one instance per UE keeps each UE's RI/PMI
+     * state independent.
+     *
+     * @param creator factory returning a configured, codebook-initialized NrPmSearch
+     */
+    void SetUlPmSearchCreator(uint64_t imsi, std::function<Ptr<NrPmSearch>()> creator);
+
+    /**
+     * @brief Whether uplink SU-MIMO precoding search is enabled at this gNB PHY.
+     * @return true if a UL precoding-matrix search factory has been installed
+     */
+    bool IsUlMimoEnabled() const;
+
+    /**
+     * @brief Process the MIMO channel estimate of a received PUSCH transmission.
+     *
+     * Connected by the helper to the gNB data MIMO chunk processor when UL MIMO
+     * is enabled. It runs the UL precoding-matrix search per transmitting UE and
+     * stores the resulting rank and precoding matrix so that they can be fed back
+     * to the scheduler in the next UL CQI report. This is the uplink counterpart
+     * of NrUePhy::PdschMimoReceived.
+     *
+     * @param puschMimoChunks the received signal chunks (channel and interference
+     *                        covariance matrices), tagged with the source RNTI
+     */
+    void PuschMimoReceived(const std::vector<MimoSignalChunk>& puschMimoChunks);
+
+    /**
+     * @brief Process the MIMO channel estimate of a received SRS transmission.
+     *
+     * Connected by the helper to the gNB SRS MIMO chunk processor when UL MIMO is
+     * enabled. The chunks are stored until the reception of the SRS message, which
+     * identifies the transmitting UE and the SRS resource (see ProcessSrsMeasurement).
+     *
+     * @param srsMimoChunks the received signal chunks (channel and interference
+     *                      covariance matrices) of the SRS
+     */
+    void SrsMimoReceived(const std::vector<MimoSignalChunk>& srsMimoChunks);
+
+    /**
      * @brief Receive a list of CTRL messages
      *
      * Connected by the helper to a callback of the spectrum.
@@ -421,6 +470,21 @@ class NR_EXPORT NrGnbPhy : public NrPhy
                                                      const uint16_t rnti,
                                                      const uint8_t bwpId,
                                                      Ptr<NrControlMessage>);
+
+    /**
+     * @brief TracedCallback signature for the UL SRS resource selection
+     *
+     * @param [in] cellId Cell ID
+     * @param [in] rnti RNTI of the UE
+     * @param [in] sri The selected SRS resource (SRS resource indicator)
+     * @param [in] rank The UL rank computed on the selected resource
+     * @param [in] tbSize The expected TB size on the selected resource, using all the RBs
+     */
+    typedef void (*UlSriSelectedTracedCallback)(uint16_t cellId,
+                                                uint16_t rnti,
+                                                uint8_t sri,
+                                                uint8_t rank,
+                                                uint32_t tbSize);
 
     /**
      *  TracedCallback signature for Transmitted Control Messages.
@@ -885,6 +949,51 @@ class NR_EXPORT NrGnbPhy : public NrPhy
     std::set<uint64_t> m_ueAttached;             //!< Set of attached UE (by IMSI)
     std::set<uint16_t> m_ueAttachedRnti;         //!< Set of attached UE (by RNTI)
     std::vector<Ptr<NrUeNetDevice>> m_deviceMap; //!< Vector of UE devices
+
+    std::map<uint64_t, std::function<Ptr<NrPmSearch>()>>
+        m_ulPmSearchCreators; //!< Per-IMSI factories, allowing heterogeneous UE antenna layouts
+    std::map<uint16_t, Ptr<NrPmSearch>>
+        m_ulPmSearchPerRnti; //!< One UL precoding-matrix search per UE (per RNTI)
+    std::map<uint16_t, UlMimoInfo>
+        m_ulMimoFeedback; //!< Latest per-RNTI UL rank/precoder computed from the PUSCH channel
+    std::vector<MimoSignalChunk>
+        m_srsMimoChunks; //!< Channel of the last received SRS, waiting for the SRS message
+    std::map<std::pair<uint16_t, uint8_t>, Ptr<NrPmSearch>>
+        m_ulSrsPmSearch; //!< One UL precoding-matrix search per UE (RNTI) and SRS resource
+    std::map<uint16_t, std::map<uint8_t, PmCqiInfo>>
+        m_srsFeedback; //!< Latest per-RNTI feedback computed on each SRS resource
+    TracedCallback<uint16_t, uint16_t, uint8_t, uint8_t, uint32_t>
+        m_ulSriSelectedTrace; //!< Trace of the SRS resource selected for the PUSCH of a UE
+
+    /**
+     * @brief Create the UL precoding-matrix search for a UE
+     * @param rnti the RNTI of the UE
+     * @return the precoding-matrix search, or nullptr if UL MIMO is not configured for the UE
+     */
+    Ptr<NrPmSearch> CreateUlPmSearch(uint16_t rnti) const;
+
+    /**
+     * @brief Run the UL precoding-matrix search on a received UL signal
+     * @param pmSearch the precoding-matrix search of the UE
+     * @param chunks the received signal chunks of the UE
+     * @return the UL rank, precoder, MCS and expected TB size, if a precoder was found
+     */
+    static std::optional<PmCqiInfo> RunUlPmSearch(const Ptr<NrPmSearch>& pmSearch,
+                                                  const std::vector<MimoSignalChunk>& chunks);
+
+    /**
+     * @brief Compute the UL feedback from the SRS channel of a resource, and select the
+     * best SRS resource of the UE
+     *
+     * The UL rank and precoder are computed separately on the channel of each SRS
+     * resource (i.e., of each UE panel). When more than one resource has been measured,
+     * the resource with the largest expected TB size is selected and its feedback, with
+     * the corresponding SRI, replaces the PUSCH-based one.
+     *
+     * @param rnti the RNTI of the UE that transmitted the SRS
+     * @param resourceId the SRS resource
+     */
+    void ProcessSrsMeasurement(uint16_t rnti, uint8_t resourceId);
 
     NrRrcSap::SystemInformationBlockType1 m_sib1; //!< SIB1 message
     Time m_lastSlotStart;                         //!< Time at which the last slot started

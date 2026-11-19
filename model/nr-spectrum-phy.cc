@@ -397,7 +397,7 @@ NrSpectrumPhy::GetAntenna() const
     NS_LOG_FUNCTION(this);
     NS_ASSERT_MSG(m_numPanels == m_antennaPanels.size(), "mismatch of number of Panels");
 
-    return m_antennaPanels.at(m_activePanelIndex);
+    return m_antennaPanels.at(GetPanelInUse());
 }
 
 Ptr<Object>
@@ -444,7 +444,7 @@ NrSpectrumPhy::GetBeamManager()
     NS_ASSERT_MSG(m_numPanels == m_antennaPanels.size(), "mismatch of number of Panels");
     if (!m_beamManagers.empty())
     {
-        return m_beamManagers.at(m_activePanelIndex);
+        return m_beamManagers.at(GetPanelInUse());
     }
     return nullptr;
 }
@@ -1157,6 +1157,44 @@ void
 NrSpectrumPhy::SetActivePanel(const uint8_t panelIndex)
 {
     m_activePanelIndex = panelIndex;
+}
+
+uint8_t
+NrSpectrumPhy::GetActivePanel() const
+{
+    return m_activePanelIndex;
+}
+
+void
+NrSpectrumPhy::SetActiveUlPanel(std::optional<uint8_t> panelIndex)
+{
+    NS_LOG_FUNCTION(this);
+    NS_ABORT_MSG_IF(panelIndex && *panelIndex >= m_antennaPanels.size(),
+                    "Panel " << +*panelIndex << " does not exist; there are "
+                             << m_antennaPanels.size() << " panels");
+    m_activeUlPanelIndex = panelIndex;
+}
+
+uint8_t
+NrSpectrumPhy::GetActiveUlPanel() const
+{
+    return m_activeUlPanelIndex.value_or(m_activePanelIndex);
+}
+
+void
+NrSpectrumPhy::SetPanelOverride(std::optional<uint8_t> panelIndex)
+{
+    NS_LOG_FUNCTION(this);
+    NS_ABORT_MSG_IF(panelIndex && *panelIndex >= m_antennaPanels.size(),
+                    "Panel " << +*panelIndex << " does not exist; there are "
+                             << m_antennaPanels.size() << " panels");
+    m_panelOverride = panelIndex;
+}
+
+uint8_t
+NrSpectrumPhy::GetPanelInUse() const
+{
+    return m_panelOverride.value_or(m_activePanelIndex);
 }
 
 Ptr<SpectrumChannel>
@@ -2095,6 +2133,15 @@ NrSpectrumPhy::AddDataMimoChunkProcessor(const Ptr<NrMimoChunkProcessor>& p)
 {
     NS_LOG_FUNCTION(this);
     m_interferenceData->AddMimoChunkProcessor(p);
+}
+
+void
+NrSpectrumPhy::AddSrsMimoChunkProcessor(const Ptr<NrMimoChunkProcessor>& p)
+{
+    NS_LOG_FUNCTION(this);
+    NS_ASSERT_MSG(m_isGnb && m_interferenceSrs,
+                  "SRS interference object does not exist or this device is not gNB");
+    m_interferenceSrs->AddMimoChunkProcessor(p);
 }
 
 void

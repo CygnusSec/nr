@@ -139,6 +139,23 @@ NrHelper::GetTypeId()
                 UintegerValue(CQI_PDSCH_SISO),
                 MakeUintegerAccessor(&NrHelper::m_csiFeedbackFlags),
                 MakeUintegerChecker<uint8_t>(0x0, 0x08))
+            .AddAttribute(
+                "EnableUlMimo",
+                "Enable uplink SU-MIMO (rank > 1 PUSCH). When true and both the gNB and UE "
+                "use phased-array antennas, the gNB derives a UL rank and precoding matrix "
+                "from the SRS/PUSCH channel estimate and signals it to the UE via the UL DCI. "
+                "Independent of the downlink CSI feedback (CsiFeedbackFlags). Off by default; "
+                "degrades gracefully to rank 1 on non-phased (e.g. isotropic) antennas. "
+                "SetupMimoPmi() with direction UL sets it, together with the UL PMI search.",
+                BooleanValue(false),
+                MakeBooleanAccessor(&NrHelper::m_enableUlMimo),
+                MakeBooleanChecker())
+            .AddAttribute("UlPmSearchMethod",
+                          "Type of the uplink precoding matrix search method, run by the gNB "
+                          "when EnableUlMimo is true.",
+                          TypeIdValue(NrPmSearchFull::GetTypeId()),
+                          MakeTypeIdAccessor(&NrHelper::SetUlPmSearchTypeId),
+                          MakeTypeIdChecker())
             .AddAttribute("PmSearchMethod",
                           "Type of the precoding matrix search method.",
                           TypeIdValue(NrPmSearchFull::GetTypeId()),
@@ -726,6 +743,20 @@ NrHelper::CreateGnbPhy(const Ptr<Node>& n,
                 MakeCallback(&NrSpectrumPhy::UpdateMimoSinrPerceived, channelPhy));
             // Use the post-MMSE SINR used for decoding as the PUSCH CQI
             pDataMimo->AddCallback(MakeCallback(&NrGnbPhy::GenerateMimoDataCqiReport, phy));
+            if (m_enableUlMimo)
+            {
+                // Uplink SU-MIMO: derive UL rank and precoding matrix from the PUSCH
+                // channel estimate. The UL NrPmSearch is attached later, during UE
+                // attachment (it needs the UE antenna parameters); the callback simply
+                // no-ops until then.
+                pDataMimo->AddCallback(MakeCallback(&NrGnbPhy::PuschMimoReceived, phy));
+
+                // Multi-panel UEs: derive the UL rank and precoding matrix from the channel
+                // of each SRS resource, and select the best resource (SRI)
+                auto pSrsMimo = Create<NrMimoChunkProcessor>();
+                pSrsMimo->AddCallback(MakeCallback(&NrGnbPhy::SrsMimoReceived, phy));
+                channelPhy->AddSrsMimoChunkProcessor(pSrsMimo);
+            }
             channelPhy->AddDataMimoChunkProcessor(pDataMimo);
         }
     }
@@ -1286,24 +1317,88 @@ void
 NrHelper::RegisterUeAtGnb(const Ptr<NrUeNetDevice>& ueNetDev, const Ptr<NrGnbNetDevice>& gnbNetDev)
 {
     NS_LOG_FUNCTION(this << ueNetDev->GetImsi() << gnbNetDev->GetCellId());
+    m_registeredImsis.insert(ueNetDev->GetImsi());
 
     for (uint32_t i = 0; i < gnbNetDev->GetCcMapSize(); ++i)
     {
         gnbNetDev->GetPhy(i)->RegisterUe(ueNetDev->GetImsi(), ueNetDev);
         if (IsMimoFeedbackEnabled())
         {
-            // Initialize parameters for MIMO precoding matrix search (PMI feedback)
-            auto pmSearch = m_pmSearchFactory.Create<NrPmSearch>();
+            // Initialize parameters for MIMO precoding matrix search (PMI feedback), using
+            // the per-UE parameters if any (SetupUeMimoPmi)
+            auto dlFactory = m_dlPmSearchFactoryPerUe.find(ueNetDev->GetImsi());
+            auto pmSearch = (dlFactory != m_dlPmSearchFactoryPerUe.end())
+                                ? dlFactory->second.Create<NrPmSearch>()
+                                : m_pmSearchFactory.Create<NrPmSearch>();
             ueNetDev->GetPhy(i)->SetPmSearch(pmSearch);
             auto gnbAnt =
                 gnbNetDev->GetPhy(i)->GetSpectrumPhy()->GetAntenna()->GetObject<PhasedArrayModel>();
             auto ueAnt =
                 ueNetDev->GetPhy(i)->GetSpectrumPhy()->GetAntenna()->GetObject<PhasedArrayModel>();
-            pmSearch->SetGnbParams(gnbAnt->IsDualPol(),
-                                   gnbAnt->GetNumHorizontalPorts(),
-                                   gnbAnt->GetNumVerticalPorts());
-            pmSearch->SetUeParams(ueAnt->GetNumPorts());
+            // Downlink: the gNB transmits, the UE receives
+            pmSearch->SetTxParams({.isDualPol = gnbAnt->IsDualPol(),
+                                   .numHPorts = gnbAnt->GetNumHorizontalPorts(),
+                                   .numVPorts = gnbAnt->GetNumVerticalPorts()});
+            pmSearch->SetNumRxPorts(ueAnt->GetNumPorts());
             pmSearch->InitCodebooks();
+        }
+
+        // UL feedback is independent of the configured DL CSI feedback source. Configure it
+        // separately and only when both endpoint antennas expose phased-array ports.
+        if (m_enableUlMimo)
+        {
+            auto gnbAnt =
+                gnbNetDev->GetPhy(i)->GetSpectrumPhy()->GetAntenna()->GetObject<PhasedArrayModel>();
+            auto ueAnt =
+                ueNetDev->GetPhy(i)->GetSpectrumPhy()->GetAntenna()->GetObject<PhasedArrayModel>();
+            if (gnbAnt && ueAnt)
+            {
+                // Install a per-IMSI creator: different UEs may expose different TX-port
+                // layouts and PMI search parameters (SetupUeMimoPmi). The RNTI is resolved
+                // lazily when the first PUSCH is received.
+                auto ulFactory = m_ulPmSearchFactoryPerUe.find(ueNetDev->GetImsi());
+                auto pmFactory = (ulFactory != m_ulPmSearchFactoryPerUe.end())
+                                     ? ulFactory->second
+                                     : m_ulPmSearchFactory;
+                auto gnbPhyDev = gnbNetDev->GetPhy(i);
+                gnbPhyDev->SetUlPmSearchCreator(
+                    ueNetDev->GetImsi(),
+                    // The creator is owned and called by the
+                    // PHY: a raw pointer avoids a Ptr cycle
+                    [gnbPhy = PeekPointer(gnbPhyDev),
+                     autoSubbandSize = !m_ulSubbandSizeSet,
+                     pmFactory,
+                     ulAmcFactory = m_gnbUlAmcFactory,
+                     ueTxConfig =
+                         NrPmSearch::TxPortConfig{.isDualPol = ueAnt->IsDualPol(),
+                                                  .numHPorts = ueAnt->GetNumHorizontalPorts(),
+                                                  .numVPorts = ueAnt->GetNumVerticalPorts()},
+                     gnbRxPorts = gnbAnt->GetNumPorts()]() {
+                        auto ulPmSearch = pmFactory.Create<NrPmSearch>();
+                        auto ulAmc = ulAmcFactory.Create<NrAmc>();
+                        ulAmc->SetUlMode();
+                        ulPmSearch->SetAmc(ulAmc);
+                        // Uplink: the UE transmits, the gNB
+                        // receives
+                        ulPmSearch->SetTxParams(ueTxConfig);
+                        ulPmSearch->SetNumRxPorts(gnbRxPorts);
+                        if (autoSubbandSize)
+                        {
+                            // Wideband TPMI: evaluate it with
+                            // the 3GPP subband granularity
+                            ulPmSearch->SetSubbandSize(
+                                NrPmSearch::GetMinSubbandSize(gnbPhy->GetRbNum()));
+                        }
+                        ulPmSearch->InitCodebooks();
+                        return ulPmSearch;
+                    });
+            }
+            else
+            {
+                NS_LOG_WARN("UL MIMO requested for IMSI " << ueNetDev->GetImsi()
+                                                          << " without phased-array antennas; "
+                                                             "keeping rank one");
+            }
         }
     }
 
@@ -2284,8 +2379,73 @@ NrHelper::SetupUeAntennas(const NrHelper::AntennaParams& ap)
 }
 
 void
+NrHelper::SetUlPmSearchTypeId(const TypeId& typeId)
+{
+    m_ulPmSearchFactory.SetTypeId(typeId);
+}
+
+void
+NrHelper::SetUlPmSearchAttribute(const std::string& name, const AttributeValue& value)
+{
+    NS_LOG_FUNCTION(this);
+    m_ulPmSearchFactory.Set(name, value);
+    if (name == "SubbandSize")
+    {
+        m_ulSubbandSizeSet = true;
+    }
+}
+
+void
+NrHelper::ConfigurePmSearchFactory(ObjectFactory& factory, const NrHelper::MimoPmiParams& mp)
+{
+    auto searchTypeId = TypeId::LookupByName(mp.pmSearchMethod);
+    factory.SetTypeId(searchTypeId);
+    factory.Set("RankLimit", UintegerValue(mp.rankLimit));
+    factory.Set("RankThreshold", DoubleValue(mp.rankThreshold));
+    factory.Set("RankTechnique", StringValue(mp.rankTechnique));
+    if (mp.direction == MimoPmiParams::Direction::DL)
+    {
+        factory.Set("SubbandSize", UintegerValue(mp.subbandSize));
+        factory.Set("DownsamplingTechnique", StringValue(mp.downsamplingTechnique));
+    }
+    else
+    {
+        // The UL TPMI is wideband: one precoder for the whole allocation. Subband
+        // parameters do not apply; the precoders are evaluated with the smallest 3GPP
+        // subband size of the BWP (see RegisterUeAtGnb), unless SetUlPmSearchAttribute
+        // sets SubbandSize.
+        if (mp.subbandSize != 1 || mp.downsamplingTechnique != "FirstPRB")
+        {
+            NS_LOG_WARN("subbandSize and downsamplingTechnique are ignored for the uplink: "
+                        "the UL precoder (TPMI) is wideband");
+        }
+        factory.Set("WidebandPmi", BooleanValue(true));
+    }
+    if (searchTypeId == NrPmSearchFull::GetTypeId() ||
+        searchTypeId.GetParent() == NrPmSearchFull::GetTypeId())
+    {
+        factory.Set("CodebookType", TypeIdValue(TypeId::LookupByName(mp.fullSearchCb)));
+    }
+}
+
+void
 NrHelper::SetupMimoPmi(const NrHelper::MimoPmiParams& mp)
 {
+    if (mp.direction == MimoPmiParams::Direction::UL)
+    {
+        // Uplink SU-MIMO: the gNB searches the UL rank/TPMI from the SRS/PUSCH channel
+        SetAttribute("EnableUlMimo", BooleanValue(true));
+        ConfigurePmSearchFactory(m_ulPmSearchFactory, mp);
+        if (!mp.srsResources.empty())
+        {
+            SetSchedulerAttribute("SrsResources", StringValue(mp.srsResources));
+        }
+        return;
+    }
+
+    NS_ABORT_MSG_IF(!mp.srsResources.empty(),
+                    "MimoPmiParams::srsResources only applies to the uplink "
+                    "(direction = Direction::UL)");
     // If NrHelper is using default PDSCH_SISO CSI feedback flag,
     // replace it with PDSCH_MIMO to implicitly enable MIMO feedback
     if (m_csiFeedbackFlags == CQI_PDSCH_SISO)
@@ -2293,17 +2453,38 @@ NrHelper::SetupMimoPmi(const NrHelper::MimoPmiParams& mp)
         SetAttribute("CsiFeedbackFlags", UintegerValue(CQI_PDSCH_MIMO));
     }
     // Set parameters for MIMO precoding matrix search
-    auto searchTypeId = TypeId::LookupByName(mp.pmSearchMethod);
-    SetPmSearchTypeId(searchTypeId);
-    SetPmSearchAttribute("RankLimit", UintegerValue(mp.rankLimit));
-    SetPmSearchAttribute("RankThreshold", DoubleValue(mp.rankThreshold));
-    SetPmSearchAttribute("RankTechnique", StringValue(mp.rankTechnique));
-    SetPmSearchAttribute("SubbandSize", UintegerValue(mp.subbandSize));
-    SetPmSearchAttribute("DownsamplingTechnique", StringValue(mp.downsamplingTechnique));
-    if (searchTypeId == NrPmSearchFull::GetTypeId() ||
-        searchTypeId.GetParent() == NrPmSearchFull::GetTypeId())
+    ConfigurePmSearchFactory(m_pmSearchFactory, mp);
+}
+
+void
+NrHelper::SetupUeMimoPmi(const NetDeviceContainer& ueDevs, const NrHelper::MimoPmiParams& mp)
+{
+    NS_LOG_FUNCTION(this);
+    const bool isUl = mp.direction == MimoPmiParams::Direction::UL;
+    NS_ABORT_MSG_IF(!mp.srsResources.empty(),
+                    "Per-UE SRS resources are not supported yet; set srsResources with "
+                    "SetupMimoPmi() for all the UEs");
+    NS_ABORT_MSG_IF(isUl && !m_enableUlMimo,
+                    "Enable uplink MIMO with SetupMimoPmi() (direction UL) before installing "
+                    "the devices, then override the UEs with SetupUeMimoPmi()");
+    NS_ABORT_MSG_IF(!isUl && !IsMimoFeedbackEnabled(),
+                    "Enable downlink MIMO with SetupMimoPmi() (direction DL) before installing "
+                    "the devices, then override the UEs with SetupUeMimoPmi()");
+
+    for (auto it = ueDevs.Begin(); it != ueDevs.End(); ++it)
     {
-        SetPmSearchAttribute("CodebookType", TypeIdValue(TypeId::LookupByName(mp.fullSearchCb)));
+        auto ueDev = DynamicCast<NrUeNetDevice>(*it);
+        NS_ABORT_MSG_IF(!ueDev, "SetupUeMimoPmi() expects NrUeNetDevice objects");
+        auto imsi = ueDev->GetImsi();
+        NS_ABORT_MSG_IF(m_registeredImsis.contains(imsi),
+                        "UE with IMSI " << imsi
+                                        << " is already attached: call SetupUeMimoPmi() before "
+                                           "attaching the UEs");
+        // Start from the cell-wide configuration, so that the attributes not covered by
+        // MimoPmiParams (e.g., set with SetPmSearchAttribute) are kept
+        auto factory = isUl ? m_ulPmSearchFactory : m_pmSearchFactory;
+        ConfigurePmSearchFactory(factory, mp);
+        (isUl ? m_ulPmSearchFactoryPerUe : m_dlPmSearchFactoryPerUe)[imsi] = factory;
     }
 }
 

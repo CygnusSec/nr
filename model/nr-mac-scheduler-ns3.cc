@@ -22,6 +22,7 @@
 #include "ns3/integer.h"
 #include "ns3/log.h"
 #include "ns3/pointer.h"
+#include "ns3/string.h"
 #include "ns3/uinteger.h"
 
 #include <algorithm>
@@ -29,6 +30,8 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <sstream>
+#include <tuple>
 #include <unordered_set>
 
 namespace ns3
@@ -164,6 +167,17 @@ NrMacSchedulerNs3::GetTypeId()
                           MakeUintegerAccessor(&NrMacSchedulerNs3::SetSrsCtrlSyms,
                                                &NrMacSchedulerNs3::GetSrsCtrlSyms),
                           MakeUintegerChecker<uint8_t>())
+            .AddAttribute("SrsResources",
+                          "SRS resources configured for every UE, separated by '|'. Each "
+                          "resource has the format startPosition:panelId[:nrofSymbols], where "
+                          "startPosition counts the symbols from the end of the slot, and the "
+                          "resource ID is the position in the list. E.g., \"4:0|1:1\" sounds "
+                          "panel 0 at symbol 9 and panel 1 at symbol 12. If empty, a single "
+                          "resource spanning SrsSymbols symbols is configured.",
+                          StringValue(""),
+                          MakeStringAccessor(&NrMacSchedulerNs3::SetSrsResources,
+                                             &NrMacSchedulerNs3::GetSrsResources),
+                          MakeStringChecker())
             .AddAttribute("EnableSrsInUlSlots",
                           "Denotes whether the SRSs will be transmitted only in F slots"
                           "or both in F and UL slots. If False, SRS is transmitted only"
@@ -454,6 +468,80 @@ NrMacSchedulerNs3::GetSrsCtrlSyms() const
 }
 
 void
+NrMacSchedulerNs3::SetSrsResources(const std::string& resources)
+{
+    NS_LOG_FUNCTION(this << resources);
+    m_srsResources.clear();
+    std::istringstream resourcesStream(resources);
+    std::string entry;
+    while (std::getline(resourcesStream, entry, '|'))
+    {
+        std::istringstream entryStream(entry);
+        std::vector<uint32_t> fields;
+        std::string field;
+        while (std::getline(entryStream, field, ':'))
+        {
+            NS_ABORT_MSG_IF(field.empty() ||
+                                field.find_first_not_of("0123456789") != std::string::npos,
+                            "Invalid SRS resource \"" << entry << "\" in \"" << resources << "\"");
+            fields.push_back(std::stoul(field));
+        }
+        NS_ABORT_MSG_IF(fields.size() < 2 || fields.size() > 3,
+                        "SRS resource \"" << entry
+                                          << "\" must be startPosition:panelId[:nrofSymbols]");
+        NS_ABORT_MSG_IF(fields[0] > 13, "SRS startPosition must be in [0, 13]");
+        NS_ABORT_MSG_IF(fields[1] >= NrSrsResource::ANY_PANEL, "Invalid SRS panel ID");
+        NS_ABORT_MSG_IF(fields.size() == 3 && (fields[2] == 0 || fields[2] > fields[0] + 1),
+                        "SRS nrofSymbols must be at least 1 and fit before the end of the slot");
+
+        NrSrsResource resource;
+        resource.m_resourceId = static_cast<uint8_t>(m_srsResources.size());
+        resource.m_startPosition = static_cast<uint8_t>(fields[0]);
+        resource.m_panelId = static_cast<uint8_t>(fields[1]);
+        resource.m_nrofSymbols = fields.size() == 3 ? static_cast<uint8_t>(fields[2]) : 1;
+        m_srsResources.push_back(resource);
+    }
+}
+
+std::string
+NrMacSchedulerNs3::GetSrsResources() const
+{
+    std::ostringstream oss;
+    for (const auto& resource : m_srsResources)
+    {
+        if (resource.m_resourceId > 0)
+        {
+            oss << "|";
+        }
+        oss << +resource.m_startPosition << ":" << +resource.m_panelId << ":"
+            << +resource.m_nrofSymbols;
+    }
+    return oss.str();
+}
+
+NrSrsConfig
+NrMacSchedulerNs3::CreateSrsConfig() const
+{
+    NrSrsResourceSet resourceSet;
+    if (!m_srsResources.empty())
+    {
+        resourceSet.m_resources = m_srsResources;
+    }
+    else if (m_srsCtrlSymbols > 0)
+    {
+        // Single resource occupying the SrsSymbols symbols just before the UL CTRL region
+        NrSrsResource resource;
+        resource.m_startPosition = m_ulCtrlSymbols + m_srsCtrlSymbols - 1;
+        resource.m_nrofSymbols = m_srsCtrlSymbols;
+        resourceSet.m_resources.push_back(resource);
+    }
+
+    NrSrsConfig srsConfig;
+    srsConfig.m_resourceSets.push_back(resourceSet);
+    return srsConfig;
+}
+
+void
 NrMacSchedulerNs3::SetSrsInUlSlots(bool v)
 {
     m_enableSrsInUlSlots = v;
@@ -619,6 +707,7 @@ NrMacSchedulerNs3::DoCschedUeConfigReq(
         UeInfoOf(*itUe)->m_ulAmc = m_ulAmc;
         UeInfoOf(*itUe)->m_mcsCsiSource = m_mcsCsiSource;
 
+        UeInfoOf(*itUe)->m_srsConfig = CreateSrsConfig();
         NrMacSchedulerSrs::SrsPeriodicityAndOffset srs = m_schedulerSrs->AddUe();
 
         if (!srs.m_isValid)
@@ -629,9 +718,8 @@ NrMacSchedulerNs3::DoCschedUeConfigReq(
         }
         else
         {
-            UeInfoOf(*itUe)->m_srsPeriodicity =
-                srs.m_periodicity; // set the periodicity/offset based on the return value
-            UeInfoOf(*itUe)->m_srsOffset = srs.m_offset;
+            // set the periodicity/offset based on the return value
+            UeInfoOf(*itUe)->SetSrsPeriodicityAndOffset(srs.m_periodicity, srs.m_offset);
         }
 
         NS_LOG_INFO("Creating user, beam " << params.m_beamId << " and ue " << params.m_rnti
@@ -1782,6 +1870,12 @@ NrMacSchedulerNs3::DoScheduleUlData(PointInFTPlane* spoint,
                 continue;
             }
 
+            // Indicate the SRS resource (and thus the UE panel) whose measurement produced
+            // the UL rank and precoder of this grant
+            dci->m_sri = ue.first->m_ulSri;
+            // Indicate the UL precoder (TPMI) and number of layers (m_rank) of this grant
+            dci->m_ulTpmi = ue.first->m_ulTpmi;
+
             auto distributedBytes = m_schedLc->AssignBytesToUlLC(ue.first->m_ulLCG, dci->m_tbSize);
 
             // A UE that only answered a scheduling request has no known buffer to spread over
@@ -2195,12 +2289,15 @@ NrMacSchedulerNs3::DoScheduleUl(const std::vector<UlHarqInfo>& ulHarqFeedback,
     // Create the UL allocation map entry
     m_ulAllocationMap.emplace(ulSfn.GetEncoding(), SlotElem(0));
 
+    // Symbols left empty between SRS resources
+    uint8_t srsGapSym = 0;
     if ((m_enableSrsInFSlots && type == LteNrTddSlotType::F) ||
         (m_enableSrsInUlSlots && type == LteNrTddSlotType::UL))
     { // SRS are included in F slots, and in UL slots if m_enableSrsInUlSlots=true
         m_srsSlotCounter++; // It's an uint, don't worry about wrap around
-        NS_ASSERT(m_srsCtrlSymbols <= ulSymAvail);
-        uint8_t srsSym = DoScheduleSrs(&ulAssignationStartPoint, allocInfo);
+        const auto numSymAllocBeforeSrs = allocInfo->m_numSymAlloc;
+        uint8_t srsSym = DoScheduleSrs(&ulAssignationStartPoint, allocInfo, ulSymAvail);
+        srsGapSym = srsSym - (allocInfo->m_numSymAlloc - numSymAllocBeforeSrs);
         ulSymAvail -= srsSym;
     }
 
@@ -2356,11 +2453,13 @@ NrMacSchedulerNs3::DoScheduleUl(const std::vector<UlHarqInfo>& ulHarqFeedback,
         totUlSym += v;
     }
 
-    NS_ASSERT_MSG((dataSymPerSlot + m_ulCtrlSymbols) - ulSymAvail == totUlSym,
+    NS_ASSERT_MSG((dataSymPerSlot + m_ulCtrlSymbols) - ulSymAvail - srsGapSym == totUlSym,
                   "UL symbols available: "
                       << static_cast<uint32_t>(dataSymPerSlot + m_ulCtrlSymbols)
                       << " UL symbols available at end of sched: "
                       << static_cast<uint32_t>(ulSymAvail)
+                      << " empty symbols between SRS resources: "
+                      << static_cast<uint32_t>(srsGapSym)
                       << " total of symbols registered in the allocation: "
                       << static_cast<uint32_t>(totUlSym) << " slot type " << type);
 
@@ -2374,7 +2473,9 @@ NrMacSchedulerNs3::DoScheduleUl(const std::vector<UlHarqInfo>& ulHarqFeedback,
 }
 
 uint8_t
-NrMacSchedulerNs3::DoScheduleSrs(PointInFTPlane* spoint, SlotAllocInfo* allocInfo)
+NrMacSchedulerNs3::DoScheduleSrs(PointInFTPlane* spoint,
+                                 SlotAllocInfo* allocInfo,
+                                 uint8_t ulSymAvail)
 {
     NS_LOG_FUNCTION(this);
 
@@ -2386,66 +2487,129 @@ NrMacSchedulerNs3::DoScheduleSrs(PointInFTPlane* spoint, SlotAllocInfo* allocInf
         return used;
     }
 
-    // Find the UE for which this is true:
-    // absolute_slot_number % periodicity = offset_UEx
-    // Assuming that all UEs share the same periodicity.
+    // Find the SRS resources for which this is true:
+    // slot_counter % periodicity = offset
+    // The default SRS algorithm assigns a different offset to each UE, and the
+    // same offset to all the resources of a UE (same-slot sequential sounding).
+    const auto symbolsPerSlot = static_cast<uint8_t>(m_macSchedSapUser->GetSymbolsPerSlot());
+    const uint8_t lastSym = spoint->m_sym; // First symbol of the UL CTRL region
+    uint8_t firstSrsSym = lastSym;
+    std::vector<bool> srsSymbols(symbolsPerSlot, false);
+    std::vector<std::shared_ptr<DciInfoElementTdma>> srsDcis;
 
-    uint32_t offset_UEx = m_srsSlotCounter % m_ueMap.begin()->second->m_srsPeriodicity;
-    uint16_t rnti = 0;
-
-    for (const auto& ue : m_ueMap)
+    for (const auto& [rnti, ue] : m_ueMap)
     {
-        if (ue.second->m_srsOffset == offset_UEx)
+        // Symbols and panel used by each scheduled resource of this UE
+        std::vector<std::tuple<uint8_t, uint8_t, uint8_t>> uePanelSymbols;
+        for (const auto& resourceSet : ue->m_srsConfig.m_resourceSets)
         {
-            rnti = ue.second->m_rnti;
+            for (const auto& resource : resourceSet.m_resources)
+            {
+                if (resource.m_periodicity == 0 ||
+                    m_srsSlotCounter % resource.m_periodicity != resource.m_offset)
+                {
+                    continue;
+                }
+
+                NS_ABORT_MSG_IF(resource.m_startPosition >= symbolsPerSlot,
+                                "SRS resource " << +resource.m_resourceId << " startPosition "
+                                                << +resource.m_startPosition
+                                                << " is outside the slot");
+                const uint8_t l0 = resource.GetFirstSymbol(symbolsPerSlot);
+                NS_ABORT_MSG_IF(l0 + resource.m_nrofSymbols > lastSym,
+                                "SRS resource " << +resource.m_resourceId << " (symbols " << +l0
+                                                << "-" << l0 + resource.m_nrofSymbols - 1
+                                                << ") overlaps the UL CTRL region, which "
+                                                   "starts at symbol "
+                                                << +lastSym);
+                NS_ABORT_MSG_IF(lastSym - l0 > ulSymAvail,
+                                "SRS resource " << +resource.m_resourceId << " starts at symbol "
+                                                << +l0 << ", but only " << +ulSymAvail
+                                                << " UL symbols are available in the slot");
+
+                for (uint8_t sym = l0; sym < l0 + resource.m_nrofSymbols; ++sym)
+                {
+                    NS_ABORT_MSG_IF(srsSymbols[sym],
+                                    "SRS resource " << +resource.m_resourceId << " of UE " << rnti
+                                                    << " overlaps another SRS resource in symbol "
+                                                    << +sym);
+                    srsSymbols[sym] = true;
+
+                    NS_LOG_INFO("UE " << rnti << " assigned symbol " << +sym << " for SRS resource "
+                                      << +resource.m_resourceId << " tx");
+
+                    uint8_t numSym{1};
+                    uint8_t mcs{0};
+                    uint8_t rank{1};
+                    Ptr<const ComplexMatrixArray> precMats{nullptr};
+                    uint32_t tbs{0};
+                    uint8_t ndi{1};
+                    uint8_t rv{0};
+                    auto dci = std::make_shared<DciInfoElementTdma>(rnti,
+                                                                    DciInfoElementTdma::UL,
+                                                                    sym,
+                                                                    numSym,
+                                                                    mcs,
+                                                                    rank,
+                                                                    precMats,
+                                                                    tbs,
+                                                                    ndi,
+                                                                    rv,
+                                                                    DciInfoElementTdma::SRS,
+                                                                    GetBwpId(),
+                                                                    GetTpc());
+                    dci->m_rbgBitmask = GetUlBitmask();
+                    dci->m_srsResourceId = resource.m_resourceId;
+                    dci->m_srsPanelId = resource.m_panelId;
+                    srsDcis.push_back(dci);
+                }
+                firstSrsSym = std::min(firstSrsSym, l0);
+                uePanelSymbols.emplace_back(l0,
+                                            l0 + resource.m_nrofSymbols - 1,
+                                            resource.m_panelId);
+            }
+        }
+
+        // A UE needs some time to switch between panels: resources transmitted with
+        // different panels must be separated by a guard period. As for SRS antenna
+        // switching (TS 38.214, Table 6.2.1-1), it is 1 symbol up to 60 kHz SCS and
+        // 2 symbols at 120 kHz SCS.
+        const uint8_t guardSymbols = m_macSchedSapUser->GetSlotPeriod() < MicroSeconds(250) ? 2 : 1;
+        std::sort(uePanelSymbols.begin(), uePanelSymbols.end());
+        for (size_t i = 1; i < uePanelSymbols.size(); ++i)
+        {
+            const auto& [prevFirst, prevLast, prevPanel] = uePanelSymbols[i - 1];
+            const auto& [first, last, panel] = uePanelSymbols[i];
+            NS_ABORT_MSG_IF(panel != prevPanel && first - prevLast - 1 < guardSymbols,
+                            "SRS resources of UE "
+                                << rnti << " on panels " << +prevPanel << " and " << +panel
+                                << " need at least " << +guardSymbols
+                                << " guard symbol(s) between them to switch panel");
         }
     }
 
-    if (rnti == 0)
+    if (srsDcis.empty())
     {
         return used; // No SRS in this slot!
     }
 
-    // Schedule 4 allocation, of 1 symbol each, in TDMA mode, for the RNTI found.
-
-    for (uint32_t i = 0; i < m_srsCtrlSymbols; ++i)
+    // Keep the var TTIs sorted by starting symbol: the SRS symbols are placed in
+    // front of the UL CTRL, and the data will be placed in front of the SRS.
+    std::sort(srsDcis.begin(), srsDcis.end(), [](const auto& a, const auto& b) {
+        return a->m_symStart > b->m_symStart;
+    });
+    for (const auto& dci : srsDcis)
     {
-        std::vector<bool> rbgAssigned(GetBandwidthInRbg(), true);
-
-        NS_LOG_INFO("UE " << rnti << " assigned symbol " << +spoint->m_sym << " for SRS tx");
-
-        spoint->m_sym--;
-
-        uint8_t numSym{1};
-        uint8_t mcs{0};
-        uint8_t rank{1};
-        Ptr<const ComplexMatrixArray> precMats{nullptr};
-        uint32_t tbs{0};
-        uint8_t ndi{1};
-        uint8_t rv{0};
-        auto dci = std::make_shared<DciInfoElementTdma>(rnti,
-                                                        DciInfoElementTdma::UL,
-                                                        spoint->m_sym,
-                                                        numSym,
-                                                        mcs,
-                                                        rank,
-                                                        precMats,
-                                                        tbs,
-                                                        ndi,
-                                                        rv,
-                                                        DciInfoElementTdma::SRS,
-                                                        GetBwpId(),
-                                                        GetTpc());
-        dci->m_rbgBitmask = GetUlBitmask();
-
         allocInfo->m_numSymAlloc += 1;
         NS_ASSERT_MSG(allocInfo->m_numSymAlloc <= 14,
                       "Invalid number of symbols: " << dci->m_numSym << " symbols. ");
 
         allocInfo->m_varTtiAllocInfo.emplace_front(dci);
-
-        used++;
     }
+
+    // The symbols between the SRS resources (if any) are left empty
+    used = lastSym - firstSrsSym;
+    spoint->m_sym = firstSrsSym;
 
     return used;
 }

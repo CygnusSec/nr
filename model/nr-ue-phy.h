@@ -753,6 +753,13 @@ class NR_EXPORT NrUePhy : public NrPhy
     Time UlData(const std::shared_ptr<DciInfoElementTdma>& dci) __attribute__((warn_unused_result));
 
     /**
+     * @brief Count the UL grants whose SRI indicates a panel other than the UL panel,
+     * and make that panel the UL panel after UlPanelSwitchSriCount consecutive grants
+     * @param sriPanel the panel associated with the SRI of the current grant
+     */
+    void UpdateUlPanelFromSri(uint8_t sriPanel);
+
+    /**
      * @brief Try to perform an lbt before UL CTRL
      *
      * This function should be called after we receive the DL_DCI for the slot,
@@ -850,6 +857,15 @@ class NR_EXPORT NrUePhy : public NrPhy
      *        belong to the serving cell and bandwidth they were measured with.
      */
     void ResetCsiMeasurements();
+
+    /**
+     * @brief Use the active panel for both DL and UL again, and discard the SRI history
+     *        used by UlPanelSwitchSriCount, which belong to the previous serving cell.
+     *
+     * Called on PHY reset, i.e., on handover, after a radio link failure and on cell
+     * reselection.
+     */
+    void ResetUlPanel();
 
     // SAP methods
     virtual void DoReset();
@@ -1023,6 +1039,11 @@ class NR_EXPORT NrUePhy : public NrPhy
     EventId m_lbtEvent;
     uint8_t m_dlCtrlSyms{1}; //!< Number of CTRL symbols in DL
     uint8_t m_ulCtrlSyms{1}; //!< Number of CTRL symbols in UL
+    std::map<uint8_t, uint8_t>
+        m_srsResourcePanel; //!< UE panel associated with each SRS resource, learned from SRS DCIs
+    uint32_t m_ulPanelSwitchSriCount{1}; //!< Grants with the same SRI panel to switch UL panel
+    std::optional<uint8_t> m_sriPanelCandidate; //!< Panel indicated by the latest SRIs
+    uint32_t m_sriPanelCount{0}; //!< Consecutive grants indicating m_sriPanelCandidate
 
     double m_rsrp{0}; //!< The latest measured RSRP value
 

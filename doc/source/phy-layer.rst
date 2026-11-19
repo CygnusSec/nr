@@ -562,6 +562,9 @@ class. The user can configure the number of SRS symbols that will be allocated
 for SRS transmission through the attribute ``SrsSymbols``. Additionally,
 the user can configure whether SRS will be transmitted only in flexible slots,
 or in both flexible and UL slots by setting the attribute ``EnableSrsInUlSlots``.
+Multiple SRS resources per UE, each one with its own position in the slot and
+associated UE panel, can be configured through the attribute ``SrsResources``
+(see `Multi-panel uplink MIMO with multiple SRS resources`_).
 
 
 .. _UplinkPowerControl:
@@ -1199,6 +1202,195 @@ Since nr-4.2, MIMO feedback is enabled based on the ``CsiFeedbackFlags`` attribu
 It is implied based on the presence of ``CQI_PDSCH_MIMO`` or ``CQI_CSI_IM``, as checked by the ``NrHelper::IsMimoFeedbackEnabled()`` function.
 To configure PMI search parameters (such as rank limit, PMI search method, the codebook,) ``NrHelper`` provides a function ``SetupMimoPmi``.
 
+
+Uplink SU-MIMO on PUSCH
+#######################
+The module also supports uplink single-user MIMO spatial multiplexing with rank greater
+than one on the PUSCH, complementing the downlink MIMO described above. As in the downlink,
+the transmitter applies a 3GPP TS 38.214 Type-I precoding matrix [TS38214]_ and multiple
+layers are encoded into a single transport block, so the same codebooks (``NrCbTwoPort``
+and the single-panel ``NrCbTypeOneSp``, both specializations of ``NrCbTypeOne``) and the
+same precoding-matrix search classes (``NrPmSearch`` and its specializations, see
+:ref:`Search for the optimal precoding matrix`) are reused. The difference is which node
+performs the search: the uplink is closed-loop and gNB-driven.
+
+When a PUSCH is received, the gNB PHY estimates the uplink MIMO channel and runs the
+precoding-matrix search per transmitting UE (grouped by RNTI in
+``NrGnbPhy::PuschMimoReceived``). The search returns the uplink rank indicator and the
+optimal precoding matrix (dimensions nUePorts x rank x nRbs), which the gNB signals to the
+UE in the UL DCI. The UE then transmits its next PUSCH with that rank and precoder. The
+achieved uplink rank is observed on the gNB ``RxPacketTrace`` (the ``m_rank`` column).
+
+Limitations:
+
+* Uplink MIMO is single-user (SU-MIMO): a UE transmits multiple layers of its own transport
+  block; there is no uplink MU-MIMO co-scheduling of layers from different UEs on the same
+  resources.
+* It is disabled by default and only takes effect with phased-array antennas at both ends;
+  on single-port phased arrays the codebook caps the rank at one. Non-phased antennas do not
+  install the UL precoding search and retain the rank-one behaviour.
+* It is configured independently from downlink CSI feedback and, for rank above two, the Eigen
+  library (as for downlink MIMO).
+* The uplink rank and precoder are derived at the gNB from the PUSCH channel estimate or,
+  with multiple SRS resources, from the SRS channel of each resource (see below).
+* The uplink precoder is wideband: a single TPMI for the whole allocation, as signalled in
+  the UL DCI (TS 38.212 Sec. 7.3.1.1.2). The precoding search uses the downlink Type-I
+  codebooks with the roles of gNB and UE swapped; the uplink codebooks of TS 38.211
+  Sec. 6.3.1.5 are not modelled.
+* The UL DCI indicates the precoder with ``DciInfoElementTdma::m_ulTpmi`` together with the
+  number of layers ``m_rank``, as the "Precoding information and number of layers" field.
+  Unlike the downlink PMI, which the UE reports, the TPMI is chosen by the gNB and signalled
+  to the UE. It is the index of the wideband codebook entry, ``TPMI = i1 * N_i2 + i2``, and
+  ``m_precMats`` carries the corresponding matrix. The field is empty when the grant has no
+  codebook precoder (rank-1 default, or a search without ``WidebandPmi``).
+
+Uplink SU-MIMO is configured like downlink MIMO, with ``NrHelper::SetupMimoPmi`` and the
+same ``NrHelper::MimoPmiParams`` structure, setting its ``direction`` field to
+``Direction::UL`` (the default, ``Direction::DL``, keeps the downlink behaviour). For the
+uplink, ``SetupMimoPmi`` sets the ``NrHelper`` attribute ``EnableUlMimo`` and configures the
+precoding search run by the gNB (``pmSearchMethod``, ``fullSearchCb``, ``rankLimit``,
+``rankTechnique`` and ``rankThreshold``), which is separate from the downlink search of the
+UEs. Because the uplink precoder is wideband, ``subbandSize`` and ``downsamplingTechnique``
+are ignored: the search (``NrPmSearch`` attribute ``WidebandPmi``) selects a single precoder
+for the whole bandwidth, evaluated with the smallest subband size of TS 38.214 Table
+5.2.1.4-2 for the BWP (``NrHelper::SetUlPmSearchAttribute`` can override ``SubbandSize`` or
+any other attribute of the uplink search). ``NrPmSearchIdeal`` does not support wideband
+precoding. Call ``SetupMimoPmi`` once per direction, before installing the devices, to
+enable MIMO in both directions; ``CsiFeedbackFlags`` controls the downlink feedback only.
+
+.. code-block:: cpp
+
+   Ptr<NrHelper> nrHelper = CreateObject<NrHelper>();
+
+   NrHelper::MimoPmiParams dlMimo; // direction = DL (default)
+   nrHelper->SetupMimoPmi(dlMimo);
+
+   NrHelper::MimoPmiParams ulMimo;
+   ulMimo.direction = NrHelper::MimoPmiParams::Direction::UL;
+   ulMimo.rankLimit = 2;
+   nrHelper->SetupMimoPmi(ulMimo);
+
+The parameters of ``SetupMimoPmi`` apply to all the UEs. ``NrHelper::SetupUeMimoPmi``
+overrides them for a subset of UEs, for either direction, modelling per-UE configuration
+and capabilities such as the maximum uplink rank (``maxRank`` of PUSCH-Config in
+[TS38331]_). It must be called after ``InstallUeDevice`` and before the UEs are attached;
+MIMO must already be enabled in that direction. The search algorithm can also be changed per
+UE, which is useful to compare algorithms, although in 3GPP the uplink precoder selection is
+a single, implementation-specific gNB algorithm. Per-UE SRS resources are not supported.
+
+.. code-block:: cpp
+
+   NetDeviceContainer ueDevs = nrHelper->InstallUeDevice(ueNodes, allBwps);
+   NrHelper::MimoPmiParams singleLayer;
+   singleLayer.direction = NrHelper::MimoPmiParams::Direction::UL;
+   singleLayer.rankLimit = 1;
+   nrHelper->SetupUeMimoPmi(NetDeviceContainer(ueDevs.Get(1)), singleLayer);
+
+The system-level test suite ``nr-test-ul-mimo`` checks that, with UL MIMO enabled and
+phased arrays, the achieved uplink rank exceeds one and the uplink throughput exceeds the
+rank-1 baseline, that it degrades gracefully to rank 1 on single-port antennas, and that a
+per-UE rank limit set with ``SetupUeMimoPmi`` applies to that UE only.
+
+Multi-panel uplink MIMO with multiple SRS resources
+###################################################
+A UE with multiple antenna panels (``NrSpectrumPhy`` attribute ``NumAntennaPanel``) keeps
+only one panel active at a time. To let the gNB choose the panel used for PUSCH, each UE
+can be configured with multiple SRS resources, following the SRS-Config structure of
+[TS38331]_: ``NrSrsConfig`` contains SRS resource sets (``NrSrsResourceSet``), and each
+``NrSrsResource`` has its own identifier (``m_resourceId``), periodicity and slot offset,
+position in the slot (``m_startPosition`` and ``m_nrofSymbols``) and associated UE panel
+(``m_panelId``).
+
+The SRS resources of every UE are configured with the ``srsResources`` field of
+``MimoPmiParams`` (direction ``UL``), which sets the scheduler attribute ``SrsResources``: a
+list of ``startPosition:panelId[:nrofSymbols]`` entries separated by
+``|``, where the resource identifier is the position in the list. The first symbol of a
+resource is :math:`l_0 = N_{symb}^{slot} - 1 - startPosition` (TS 38.211, Sec. 6.4.1.4.1).
+The SRS algorithm (``NrMacSchedulerSrsDefault``) assigns one periodicity and offset to the
+UE, which is applied to all its resources, so that the panels are sounded sequentially
+in the same slot. For example, with ``"4:0|1:1"`` panel 0 sounds resource 0 at symbol 9 and
+panel 1 sounds resource 1 at symbol 12. The symbols between two resources are not used for
+PUSCH, and resources of different panels must be separated by a guard to switch panel (1
+symbol up to 60 kHz SCS, 2 symbols at 120 kHz SCS, as for SRS antenna switching in TS
+38.214 Table 6.2.1-1). An empty ``SrsResources`` (default) configures a single resource
+spanning the last ``SrsSymbols`` symbols before the UL CTRL, not tied to any panel, as in
+previous releases.
+
+Each SRS DCI carries the identifier and the panel of its resource: the UE transmits the
+SRS with that panel (``NrSpectrumPhy::SetPanelOverride``), and the SRS message carries the
+resource identifier. When UL MIMO is enabled, the gNB evaluates the channel of each
+resource separately (``NrGnbPhy::SrsMimoReceived``), finding the best rank and precoding
+matrix (TPMI) with a precoding-matrix search per UE and resource. Once more than one
+resource of a UE has been measured, the gNB selects the resource with the largest expected
+TB size and feeds its rank and precoder back to the scheduler together with the SRS
+resource indicator (SRI), which replaces the PUSCH-based feedback for that UE. The SRI is
+included in the UL DCI (``DciInfoElementTdma::m_sri``), and the UE transmits the PUSCH with
+the panel of the indicated resource. The selection is exported through the
+``NrGnbPhy`` trace source ``UlSriSelected``.
+
+.. code-block:: cpp
+
+   NrHelper::MimoPmiParams ulMimo;
+   ulMimo.direction = NrHelper::MimoPmiParams::Direction::UL;
+   // Resource 0: panel 0 at symbol 9; resource 1: panel 1 at symbol 12
+   ulMimo.srsResources = "4:0|1:1";
+   nrHelper->SetupMimoPmi(ulMimo);
+   nrHelper->SetUeSpectrumAttribute("NumAntennaPanel", UintegerValue(2));
+
+Note that the ideal beamforming algorithms compute the beam of the active panel only;
+the other panels sound with their quasi-omni beamforming vector.
+
+The SRI selects the panel of each PUSCH, and by default it also moves the UL panel of the
+UE (see ``UlPanelSwitchSriCount`` below); the active panel, used for the downlink, is not
+changed by the SRI. A UE can use separate panels for DL and UL, as with the separate DL and UL beam
+indication of [TS38331]_ (``unifiedTCI-StateType`` set to ``separate``), for example when the
+uplink is moved to another panel because of a maximum permissible exposure limit. The UL
+panel is set with ``NrSpectrumPhy::SetActiveUlPanel`` (``std::nullopt``, the default, uses
+the active panel for both directions). The UE then uses the UL panel for PUCCH, for SRS
+resources not tied to a panel, and for PUSCH grants without an SRI, while the downlink
+keeps the active panel, which initial access and beamforming keep updating
+(``NrSpectrumPhy::SetActivePanel``). The random access preamble is transmitted with the
+active panel. A UL panel set to an index stays there when the active panel changes, even
+if both were equal; ``std::nullopt`` makes the UL panel follow the active panel again. On
+initial association (``NrInitialAssociation``) and whenever the UE PHY is reset, i.e., on
+handover, after a radio link failure and on cell reselection, the UE goes back to a single
+panel for DL and UL, and the SRI history of ``UlPanelSwitchSriCount`` is discarded. Hence,
+a UL panel set at configuration time is lost if the UE performs an idle-mode cell
+selection; set it once the UE is connected.
+
+.. code-block:: cpp
+
+   // UE transmits with panel 1 and receives with its active panel
+   NrHelper::GetUePhy(ueNetDev.Get(0), 0)->GetSpectrumPhy()->SetActiveUlPanel(1);
+
+The UL panel also follows the gNB: with the ``NrUePhy`` attribute
+``UlPanelSwitchSriCount`` set to N > 0, the UE makes a panel its UL panel after N
+consecutive UL grants whose SRI indicates that panel. This approximates an explicit UL beam
+indication; there is no beam application delay, and the DL panel is not changed. The
+default N = 1 makes the UL panel follow every SRI at once, which can ping-pong when two
+panels are close; a larger N adds hysteresis (the standard has no such counter: the gNB
+decides and signals the UL beam), and 0 disables the switch, so that the SRI only selects
+the panel of each PUSCH. The switch needs a UE with two or more panels
+(``NumAntennaPanel``) and ``srsResources`` on two or more different panels; with the default
+single SRS resource no SRI is sent, so single-resource setups are not affected. N counts
+grants, not time, so the same N lasts longer with sparse traffic.
+
+.. code-block:: cpp
+
+   // Hysteresis: switch after 4 grants in a row (0 disables the switch)
+   nrHelper->SetUePhyAttribute("UlPanelSwitchSriCount", UintegerValue(4));
+
+The ideal beamforming algorithms compute the beam of the active (DL) panel only, so a
+separate UL panel transmits with the beamforming vector its beam manager holds (quasi-omni
+unless configured otherwise). Uplink power control estimates the pathloss on the downlink,
+i.e., on the active panel.
+
+The system-level test suite ``nr-ul-mimo-multi-panel`` checks the placement of the SRS
+resources in the slot, that the gNB selects the resource of the panel facing it, and that
+the uplink throughput exceeds the one obtained with a single SRS resource. It also checks
+that a separate UL panel facing the gNB improves the uplink without changing the DL panel,
+that by default the UL panel follows the SRI while the DL panel does not change, and that
+with ``UlPanelSwitchSriCount`` set to 0 the UL panel stays the active panel.
 
 CSI-RS and CSI-IM
 =================

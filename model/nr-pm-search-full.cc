@@ -8,6 +8,8 @@
 #include "ns3/simulator.h"
 #include "ns3/uinteger.h"
 
+#include <algorithm>
+#include <limits>
 #include <numeric>
 
 namespace ns3
@@ -210,6 +212,16 @@ NrPmSearchFull::CreateCqiForRank(uint8_t rank, const NrIntfNormChanMat& rbNormCh
         .m_optPrecMat = Create<const ComplexMatrixArray>(std::move(rbPrecMat)),
         .m_tbSize = mcsParams.tbSize,
     };
+    if (m_widebandPmi && !optPrec->sbPmis.empty())
+    {
+        // Wideband precoder: the same i2 in all subbands, so (i1, i2) is one codebook entry
+        NS_ASSERT_MSG(std::all_of(optPrec->sbPmis.begin(),
+                                  optPrec->sbPmis.end(),
+                                  [&](size_t i2) { return i2 == optPrec->sbPmis.front(); }),
+                      "WidebandPmi requires the same i2 in all subbands");
+        auto numI2 = m_rankParams[rank].cb->GetNumI2();
+        cqiMsg.m_tpmi = static_cast<uint16_t>(optPrec->wbPmi * numI2 + optPrec->sbPmis.front());
+    }
     return cqiMsg;
 }
 
@@ -224,6 +236,33 @@ NrPmSearchFull::FindOptSubbandPrecoding(const NrIntfNormChanMat& sbNormChanMat,
     auto allPrecMats = CreateSubbandPrecoders(i1, rank, nSubbands);
     auto subbandMetricForPrec = ComputeCapacityForPrecoders(sbNormChanMat, allPrecMats);
     auto numI2 = allPrecMats.size();
+
+    if (m_widebandPmi)
+    {
+        // Wideband PMI only: select the single i2 that maximizes the sum of the capacity
+        // over all subbands, and use it in every subband
+        auto optI2 = size_t{0};
+        auto optMetric = -std::numeric_limits<double>::infinity();
+        for (auto i2 = size_t{0}; i2 < numI2; i2++)
+        {
+            auto metric = 0.0;
+            for (auto iSb = size_t{0}; iSb < nSubbands; iSb++)
+            {
+                metric += subbandMetricForPrec(iSb, i2);
+            }
+            if (metric > optMetric)
+            {
+                optI2 = i2;
+                optMetric = metric;
+            }
+        }
+        auto res = Create<NrPmSearchFull::PrecMatParams>();
+        res->wbPmi = i1;
+        res->sbPmis = std::vector<size_t>(nSubbands, optI2);
+        res->sbPrecMat = allPrecMats[optI2];
+        res->perfMetric = optMetric;
+        return res;
+    }
 
     // For each subband, find the optimal value of i2 (subband PMI value)
     auto sbPmis = std::vector<size_t>(nSubbands);

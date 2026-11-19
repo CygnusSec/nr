@@ -9,6 +9,7 @@
 #include "nr-mimo-chunk-processor.h"
 #include "nr-mimo-signal.h"
 
+#include "ns3/deprecated.h"
 #include "ns3/nr-export.h"
 #include "ns3/random-variable-stream.h"
 #include "ns3/uinteger.h"
@@ -32,15 +33,43 @@ class NR_EXPORT NrPmSearch : public Object
     /// @param amc the NrAmc object
     void SetAmc(Ptr<const NrAmc> amc);
 
+    /**
+     * @brief Port layout of the transmitter antenna array, i.e., of the side that applies the
+     * precoder: the gNB in the downlink, the UE in the uplink. It defines the codebook
+     * (N1 = numHPorts, N2 = numVPorts, dual polarization).
+     */
+    struct NR_EXPORT TxPortConfig
+    {
+        bool isDualPol{false}; ///< True when the transmitter has a dual-polarized antenna array
+        size_t numHPorts{1};   ///< Number of horizontal ports of the transmitter antenna array
+        size_t numVPorts{1};   ///< Number of vertical ports of the transmitter antenna array
+
+        /// @return the total number of transmit ports
+        size_t GetNumPorts() const
+        {
+            return (isDualPol ? 2 : 1) * numHPorts * numVPorts;
+        }
+    };
+
+    /// @brief Set the port layout of the transmitter (gNB in DL, UE in UL)
+    /// @param txConfig the transmitter port layout
+    void SetTxParams(const TxPortConfig& txConfig);
+
+    /// @brief Set the number of receive ports (UE in DL, gNB in UL)
+    /// @param numRxPorts total number of ports of the receiver antenna array
+    void SetNumRxPorts(size_t numRxPorts);
+
     /// @brief Set the antenna parameters of the gNB antenna.
     /// @param numTotalPorts Total number of ports in the gNB antenna array
     /// @param isDualPol True when gNB has a dual-polarized antenna array
     /// @param numHPorts Number of horizontal ports in the gNB antenna array
     /// @param numVPorts Number of vertical ports in the gNB antenna array
+    NS_DEPRECATED("Use SetTxParams(): the transmitter is the gNB only in the downlink")
     void SetGnbParams(bool isDualPol, size_t numHPorts, size_t numVPorts);
 
     /// @brief Set the antenna parameters of the UE antenna.
     /// @param numTotalPorts Total number of ports in the UE antenna array
+    NS_DEPRECATED("Use SetNumRxPorts(): the receiver is the UE only in the downlink")
     void SetUeParams(size_t numTotalPorts);
 
     ///@brief Set the subband size (in number of RBs)
@@ -49,6 +78,11 @@ class NR_EXPORT NrPmSearch : public Object
 
     /// @return The subband size in number of RBs
     size_t GetSubbandSize() const;
+
+    /// @brief Smallest subband size allowed for a bandwidth part (TS 38.214 Table 5.2.1.4-2)
+    /// @param numPrbs number of PRBs of the bandwidth part
+    /// @return the subband size in number of RBs (1 below 24 PRBs)
+    static size_t GetMinSubbandSize(size_t numPrbs);
 
     /// @brief Create and initialize the codebook for each rank.
     virtual void InitCodebooks() = 0;
@@ -131,6 +165,7 @@ class NR_EXPORT NrPmSearch : public Object
 
     size_t m_subbandSize{1};   ///< Size of each subband (in number of RBs)
     bool m_enforceSubbandSize; ///< Enforce sub-band sizes according to 3GPP
+    bool m_widebandPmi{false}; ///< Select a single precoder (i2) for the whole bandwidth
     bool m_subbandCqiClamping; ///< Clamp sub-band CQI range to wideband CQI [-1,+2], according to
                                ///< 3GPP
     enum DownsamplingTechnique m_downsamplingTechnique; ///< Technique used to downsample PRBs

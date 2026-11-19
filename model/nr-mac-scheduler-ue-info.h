@@ -361,6 +361,8 @@ class NR_EXPORT NrMacSchedulerUeInfo
     uint8_t m_ulRank{1};    //!< UL rank (number of MIMO layers)
     Ptr<const ComplexMatrixArray> m_dlPrecMats{nullptr}; //!< DL Precoding matrices
     Ptr<const ComplexMatrixArray> m_ulPrecMats{nullptr}; //!< UL Precoding matrices
+    std::optional<uint8_t> m_ulSri{};   //!< UL SRS resource indicator selected by the gNB, if any
+    std::optional<uint16_t> m_ulTpmi{}; //!< UL TPMI of m_ulPrecMats for m_ulRank, if any
 
     CqiInfo m_dlCqi; //!< DL CQI information
     CqiInfo m_ulCqi; //!< UL CQI information
@@ -370,7 +372,19 @@ class NR_EXPORT NrMacSchedulerUeInfo
 
     uint32_t m_srsPeriodicity{0}; //!< SRS periodicity
     uint32_t m_srsOffset{0};      //!< SRS offset
+    NrSrsConfig m_srsConfig;      //!< SRS resources configured for the UE
     uint8_t m_startMcsDlUe{0};    //!< Starting DL MCS to be used
+
+    /**
+     * @brief Set the SRS periodicity and offset of the UE
+     *
+     * The values are propagated to all the configured SRS resources, which are
+     * therefore transmitted in the same slot (same-slot sequential sounding).
+     *
+     * @param periodicity the SRS periodicity
+     * @param offset the SRS offset
+     */
+    void SetSrsPeriodicityAndOffset(uint32_t periodicity, uint32_t offset);
 
     // Settings from the scheduler, that affects MCS, TBS and throughput computation
     Ptr<NrAmc> m_dlAmc;          //!< AMC instance of scheduler associated with DL
