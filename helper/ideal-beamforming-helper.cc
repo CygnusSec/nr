@@ -85,6 +85,35 @@ IdealBeamformingHelper::AddBeamformingTask(const Ptr<NrGnbNetDevice>& gnbDev,
 }
 
 void
+IdealBeamformingHelper::RemoveBeamformingTask(const Ptr<NrUeNetDevice>& ueDev)
+{
+    NS_LOG_FUNCTION(this << ueDev);
+
+    NS_ABORT_MSG_IF(!ueDev, "Cannot remove beamforming tasks for a null UE device");
+
+    // Remove every component-carrier task associated with this UE,
+    // regardless of which gNB the task belongs to.
+    m_spectrumPhyPair.remove_if(
+        [&ueDev](const SpectrumPhyPair& task)
+        {
+            for (std::size_t ccId = 0; ccId < ueDev->GetCcMapSize(); ++ccId)
+            {
+                Ptr<NrSpectrumPhy> ueSpectrumPhy =
+                    ueDev->GetPhy(ccId)->GetSpectrumPhy();
+
+                if (task.second == ueSpectrumPhy)
+                {
+                    return true;
+                }
+            }
+            return false;
+        });
+
+    NS_LOG_INFO("Removed beamforming tasks for UE. Remaining tasks: "
+                << m_spectrumPhyPair.size());
+}
+
+void
 IdealBeamformingHelper::Run() const
 {
     NS_LOG_FUNCTION(this);

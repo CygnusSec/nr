@@ -71,6 +71,12 @@ class NR_EXPORT IdealBeamformingHelper : public BeamformingHelperBase
     void AddBeamformingTask(const Ptr<NrGnbNetDevice>& gNbDev,
                             const Ptr<NrUeNetDevice>& ueDev) override;
 
+    /**
+     * @brief Remove all beamforming tasks associated with a UE.
+     * @param ueDev UE device whose existing tasks must be removed.
+     */
+    void RemoveBeamformingTask(const Ptr<NrUeNetDevice>& ueDev);
+
   protected:
     // inherited from Object
     void DoInitialize() override;
