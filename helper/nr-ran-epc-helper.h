@@ -61,6 +61,17 @@ class NR_EXPORT NrRanEpcHelper : public NrEpcHelper
     Ipv4Address GetCoreSubnet(uint8_t firstOctet) const;
 
     /**
+     * @brief Reserve the IPv4 network of the UEs of this core network.
+     *
+     * The reservations are shared by the core networks of the simulation and cleared by
+     * Simulator::Destroy().
+     *
+     * @param network the IPv4 network of the UEs
+     * @return false if another core network of the simulation has reserved the same network
+     */
+    bool ReserveUeIpv4Network(Ipv4Address network) const;
+
+    /**
      * @brief Connect a gNB to the core network, once its S1-U endpoint has been created.
      *
      * Implementations must connect the S1-AP SAPs of the gNB application to the core network

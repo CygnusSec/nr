@@ -11,7 +11,6 @@
 #include "ns3/iana-ieee802-numbers.h"
 #include "ns3/icmpv6-l4-protocol.h"
 #include "ns3/internet-stack-helper.h"
-#include "ns3/ipv4-address-generator.h"
 #include "ns3/ipv4-address.h"
 #include "ns3/ipv4-routing-table-entry.h"
 #include "ns3/ipv4-static-routing-helper.h"
@@ -85,10 +84,9 @@ NrNoBackhaulEpcHelper::NotifyConstructionCompleted()
     m_s5Ipv4AddressHelper.SetBase(GetCoreSubnet(14), "255.255.255.252");
 
     // the first address of the UE network is the one of the TUN device of the PGW
-    NS_ABORT_MSG_IF(
-        Ipv4AddressGenerator::IsAddressAllocated(Ipv4Address(m_ueIpv4Network.Get() + 1)),
-        "Another core network uses the UE network " << m_ueIpv4Network
-                                                    << ": set the UeIpv4Network attribute");
+    NS_ABORT_MSG_IF(!ReserveUeIpv4Network(m_ueIpv4Network),
+                    "Another core network uses the UE network "
+                        << m_ueIpv4Network << ": set the UeIpv4Network attribute");
     m_uePgwAddressHelper.SetBase(m_ueIpv4Network, m_ueIpv4Mask);
 
     // we use a /64 IPv6 net all UEs

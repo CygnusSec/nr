@@ -7,7 +7,6 @@
 #include "ns3/boolean.h"
 #include "ns3/iana-ieee802-numbers.h"
 #include "ns3/internet-stack-helper.h"
-#include "ns3/ipv4-address-generator.h"
 #include "ns3/log.h"
 #include "ns3/nr-epc-gnb-application.h"
 #include "ns3/nr-epc-x2.h"
@@ -15,11 +14,28 @@
 #include "ns3/nr-gnb-rrc.h"
 #include "ns3/packet-socket-address.h"
 #include "ns3/point-to-point-helper.h"
+#include "ns3/simulation-singleton.h"
+
+#include <set>
 
 namespace ns3
 {
 
 NS_LOG_COMPONENT_DEFINE("NrRanEpcHelper");
+
+namespace
+{
+
+/**
+ * The core network indices and UE networks in use by the core networks of the simulation.
+ */
+struct NrCoreNetworkRegistry
+{
+    std::set<uint32_t> coreIndices;       ///< the indices of the core networks
+    std::set<Ipv4Address> ueIpv4Networks; ///< the IPv4 networks of the UEs
+};
+
+} // namespace
 
 NS_OBJECT_ENSURE_REGISTERED(NrRanEpcHelper);
 
@@ -63,19 +79,13 @@ NrRanEpcHelper::NrRanEpcHelper()
 {
     NS_LOG_FUNCTION(this);
     // The smallest index not used by another core network of the simulation, so that a single
-    // core network uses the same addresses as before. The index is reserved with an address that
-    // is never assigned (the broadcast address of the last X2 subnet of the core network) in the
-    // address registry of the simulation.
-    for (m_coreIndex = 0;; m_coreIndex++)
+    // core network uses the same addresses as before
+    auto& coreIndices = SimulationSingleton<NrCoreNetworkRegistry>::Get()->coreIndices;
+    for (m_coreIndex = 0; coreIndices.contains(m_coreIndex); m_coreIndex++)
     {
-        NS_ABORT_MSG_IF(m_coreIndex > 255, "Too many core networks");
-        const Ipv4Address marker(GetCoreSubnet(12).Get() | 0xffff);
-        if (!Ipv4AddressGenerator::IsAddressAllocated(marker))
-        {
-            Ipv4AddressGenerator::AddAllocated(marker);
-            break;
-        }
     }
+    NS_ABORT_MSG_IF(m_coreIndex > 255, "Too many core networks");
+    coreIndices.insert(m_coreIndex);
     m_x2Ipv4AddressHelper.SetBase(GetCoreSubnet(12), "255.255.255.252");
 }
 
@@ -89,6 +99,13 @@ Ipv4Address
 NrRanEpcHelper::GetCoreSubnet(uint8_t firstOctet) const
 {
     return Ipv4Address(static_cast<uint32_t>(firstOctet) << 24 | m_coreIndex << 16);
+}
+
+bool
+NrRanEpcHelper::ReserveUeIpv4Network(Ipv4Address network) const
+{
+    NS_LOG_FUNCTION(this << network);
+    return SimulationSingleton<NrCoreNetworkRegistry>::Get()->ueIpv4Networks.insert(network).second;
 }
 
 void
