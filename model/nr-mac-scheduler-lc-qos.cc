@@ -54,6 +54,22 @@ NrMacSchedulerLcQos::DoAssignBytesToDlLC(const std::unordered_map<uint8_t, LCGPt
     uint32_t bytesAssigned = 0;
     uint64_t sumErabGueanteedBitRate = 0;
 
+    // Bytes that each active LC can still put in this transport block, RLC and
+    // MAC overheads included. This is the same information that
+    // NrMacSchedulerLcRr uses, and it bounds every assignment below: bytes
+    // granted to an LC beyond the size of its queue are not used by RLC and
+    // are lost as padding.
+    auto activeLc = RetrieveActiveLcs(ueLCG, true);
+    auto remaining = [&activeLc](uint8_t lcgId, uint8_t lcId) -> uint32_t& {
+        return activeLc[{lcgId, lcId}].first;
+    };
+
+    // Smallest sub-PDU worth assigning: the MAC subheader plus the smallest
+    // useful RLC data PDU. Below this the receiving RLC layer cannot build a
+    // PDU, so the remaining bytes are left for the next slot instead of being
+    // split further. NrMacSchedulerLcRr applies the same floor.
+    constexpr uint32_t kMinSubPduBytes = MAC_SUBHEADER_SIZE + 7;
+
     std::vector<std::pair<uint8_t, uint8_t>>
         gbrActiveLCs; // vector that stores the LCG ID and the LC ID of the gbr active LCs
     std::vector<std::pair<uint8_t, uint8_t>>
@@ -91,18 +107,20 @@ NrMacSchedulerLcQos::DoAssignBytesToDlLC(const std::unordered_map<uint8_t, LCGPt
             NS_ASSERT(!gbrActiveLCs.empty());
             bytesPerLcGbr = bytesLeftToBeAssigned / gbrActiveLCs.size();
 
-            for (const auto& lcg : ueLCG)
+            for (auto& itGbrActiveLCs : gbrActiveLCs)
             {
-                for (auto& itGbrActiveLCs : gbrActiveLCs)
-                {
-                    if (itGbrActiveLCs.first == GetLCGID(lcg))
-                    {
-                        AssignedBytesToGbrLCsList.emplace_back(itGbrActiveLCs.second,
-                                                               bytesPerLcGbr);
-                    }
-                }
+                // Even share of the TBS, but never more than the LC can use.
+                // What the GBR LCs leave stays in bytesLeftToBeAssigned and is
+                // offered to the remaining LCs below.
+                bytesAssigned = std::min({bytesPerLcGbr,
+                                          remaining(itGbrActiveLCs.first, itGbrActiveLCs.second),
+                                          bytesLeftToBeAssigned});
+
+                AssignedBytesToGbrLCsList.emplace_back(itGbrActiveLCs.second, bytesAssigned);
+
+                remaining(itGbrActiveLCs.first, itGbrActiveLCs.second) -= bytesAssigned;
+                bytesLeftToBeAssigned -= bytesAssigned;
             }
-            bytesLeftToBeAssigned = 0;
         }
     }
     else if (!gbrActiveLCs.empty())
@@ -123,13 +141,14 @@ NrMacSchedulerLcQos::DoAssignBytesToDlLC(const std::unordered_map<uint8_t, LCGPt
                             slotPeriod.GetSeconds() *
                             (GetLCG(lcg)->GetLC(itGbrActiveLCs.second)->m_eRabGuaranteedBitrateDl /
                              8)),
-                        GetLCG(lcg)->GetLC(itGbrActiveLCs.second)->GetTotalSize());
+                        remaining(GetLCGID(lcg), itGbrActiveLCs.second));
 
                     bytesAssigned = bytes >= bytesLeftToBeAssigned ? bytesLeftToBeAssigned : bytes;
 
                     AssignedBytesToGbrLCsList.emplace_back(itGbrActiveLCs.second, bytesAssigned);
 
                     NS_ASSERT(bytesLeftToBeAssigned >= bytesAssigned); // check
+                    remaining(GetLCGID(lcg), itGbrActiveLCs.second) -= bytesAssigned;
                     bytesLeftToBeAssigned -= bytesAssigned;
                 }
             }
@@ -138,36 +157,70 @@ NrMacSchedulerLcQos::DoAssignBytesToDlLC(const std::unordered_map<uint8_t, LCGPt
 
     uint32_t bytesPerLc;
 
-    if (!restActiveLCs.empty() && bytesLeftToBeAssigned > 0)
+    // Share the bytes that are left among the LCs that can still use them. An
+    // LC that is served up to its queue drops out, and the bytes it would have
+    // received are offered to the others in the next round, so that the
+    // transport block is filled as long as any LC has data to send.
+    while (bytesLeftToBeAssigned >= kMinSubPduBytes)
     {
-        NS_ASSERT(!restActiveLCs.empty());
-        bytesPerLc = bytesLeftToBeAssigned / restActiveLCs.size();
-
-        for (const auto& lcg : ueLCG)
+        std::vector<std::pair<uint8_t, uint8_t>> lcsToServe;
+        for (const auto& itRestActiveLCs : restActiveLCs)
         {
-            for (auto& itRestActiveLCs : restActiveLCs)
+            if (remaining(itRestActiveLCs.first, itRestActiveLCs.second) > 0)
             {
-                if (itRestActiveLCs.first == GetLCGID(lcg))
+                lcsToServe.push_back(itRestActiveLCs);
+            }
+        }
+
+        if (lcsToServe.empty())
+        {
+            break;
+        }
+
+        bytesPerLc = bytesLeftToBeAssigned / lcsToServe.size();
+
+        if (bytesPerLc < kMinSubPduBytes)
+        {
+            // What is left cannot be split into useful sub-PDUs any more, so
+            // give it to a single LC instead of splitting it too thin.
+            bytesPerLc = bytesLeftToBeAssigned;
+        }
+
+        for (const auto& itRestActiveLCs : lcsToServe)
+        {
+            bytesAssigned = std::min({bytesPerLc,
+                                      remaining(itRestActiveLCs.first, itRestActiveLCs.second),
+                                      bytesLeftToBeAssigned});
+
+            if (bytesAssigned == 0)
+            {
+                continue;
+            }
+
+            bool erabGbrTrue = false;
+
+            for (auto& it : AssignedBytesToGbrLCsList)
+            {
+                if (it.first == itRestActiveLCs.second && itRestActiveLCs.first == 1)
                 {
-                    bool erabGbrTrue = false;
-
-                    for (auto& it : AssignedBytesToGbrLCsList)
-                    {
-                        if (it.first == itRestActiveLCs.second && GetLCGID(lcg) == 1)
-                        {
-                            it.second += bytesPerLc;
-                            erabGbrTrue = true;
-                            break;
-                        }
-                    }
-
-                    if (!erabGbrTrue)
-                    {
-                        NS_LOG_DEBUG("LC : " << +itRestActiveLCs.second
-                                             << " bytes: " << bytesPerLc);
-                        ret.emplace_back(GetLCGID(lcg), itRestActiveLCs.second, bytesPerLc);
-                    }
+                    it.second += bytesAssigned;
+                    erabGbrTrue = true;
+                    break;
                 }
+            }
+
+            if (!erabGbrTrue)
+            {
+                NS_LOG_DEBUG("LC : " << +itRestActiveLCs.second << " bytes: " << bytesAssigned);
+                ret.emplace_back(itRestActiveLCs.first, itRestActiveLCs.second, bytesAssigned);
+            }
+
+            remaining(itRestActiveLCs.first, itRestActiveLCs.second) -= bytesAssigned;
+            bytesLeftToBeAssigned -= bytesAssigned;
+
+            if (bytesLeftToBeAssigned == 0)
+            {
+                break;
             }
         }
     }

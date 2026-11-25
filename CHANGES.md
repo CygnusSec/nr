@@ -85,6 +85,7 @@ us a note on ns-developers mailing list.
 - The AI-based schedulers observe UEs instead of logical channels: ``NrMacSchedulerUeInfoAi::LcObservation`` is replaced by ``NrMacSchedulerUeInfoAi::UeObservation``, the ``NrMacSchedulerUeInfoAi`` constructor takes the numerology as its second parameter, and the ``NrMacSchedulerAiNs3GymEnv`` constructor takes the number of UEs instead of the number of flows.
 
 ### Changed Behavior
+- ``NrMacSchedulerLcQos`` no longer assigns to a logical channel more bytes than it can use. Previously the bytes left after the guaranteed bit rate assignment were split evenly among all the active logical channels, with no regard for how much each had queued, and the share of a logical channel that could not use it was lost as padding instead of being offered to the logical channels that still had data to send. Downlink results change for UEs whose logical channels have unequal buffer occupancy: the transport block is now filled while any logical channel has data to send.
 
 - When another core network serves a UE, the MME of the network that served it before sends a UE Context Release Command to the gNB of the UE, which releases its RRC connection if it still has it.
 - The PGW sends the downlink packets and the GTP-C messages of a session to the SGW that created it, rather than to the SGW of its network, and the SGW sends those of a session to the PGW selected by the MME. The Create Session Request has one more F-TEID IE (the PGW S5/S8 address, which is empty for the PGW of the network of the SGW).

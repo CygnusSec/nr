@@ -49,12 +49,15 @@ class NR_EXPORT NrMacSchedulerLcQos : public NrMacSchedulerLcAlgorithm
      *        2. In case there more than 1 GBR/DC-GBR active LCs that have their ERAB
      *        guaranteed bit rate requirements set, and their total requirements exceed the
      *        assigned bytes (tbs), then the algorithm assigns equally all the assigned
-     *        bytes in RR fashion to these GBR/DC-GBR LCs.
+     *        bytes in RR fashion to these GBR/DC-GBR LCs, without giving any of them more
+     *        than its RLC buffer size (plus overheads).
      *        3. In case their total requirements are less than the assigned bytes, the
      *        algorithm assigns to each LC the minimum among the ERAB guaranteed bit rate
      *        and the RLC buffer size.
      *        4. The rest of the bytes, if any, are assigned in the rest of the LCs in RR
-     *        fashion.
+     *        fashion, again up to the RLC buffer size of each LC. The bytes that an LC
+     *        cannot use are offered to the LCs that still have data to send, so that the
+     *        transport block is not padded while an LC is waiting to be served.
      *
      * @param ueLCG LCG of an UE
      * @param tbs TBS to divide between the LCG/LC

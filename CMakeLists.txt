@@ -481,6 +481,7 @@ set(test_sources
     test/nr-epc-test-s1u-uplink.cc
     test/nr-epc-gnb-relayed-tag-test.cc
     test/nr-ideal-beamforming-test.cc
+    test/nr-lc-qos-grant-cap-test.cc
     test/nr-lte-pattern-generation.cc
     test/nr-mac-short-bsr-ce-test.cc
     test/nr-multipanel-test.cc
