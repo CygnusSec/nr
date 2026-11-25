@@ -1,0 +1,65 @@
+# Copyright (c) 2026 Centre Tecnologic de Telecomunicacions de Catalunya (CTTC)
+#
+# SPDX-License-Identifier: GPL-2.0-only
+
+# End-to-end test of nr with the 5G-LENA O-RAN Interface (LORI): fetches ns-3
+# and LORI, then runs the LORI examples and tests without and with the O-RAN SC
+# Near-RT RIC. It runs in the daily scheduled pipeline (RELEASE == "daily") and
+# in pipelines started manually from the web interface; in merge request
+# pipelines it can be started manually.
+#
+# The RIC and the simulations run in Docker containers created in a
+# Docker-in-Docker service; see tools/lori-ci/run-lori-ci.sh. Runner
+# requirements:
+# - privileged = true, which Docker-in-Docker needs;
+# - the sctp kernel module on the host, since the E2 interface between the
+#   simulation and the RIC runs over SCTP (the job stops early if it is missing).
+daily-lori-e2e:
+  stage: build
+  image: docker:27.5
+  needs: []
+  services:
+    - name: docker:27.5-dind
+      alias: docker
+  rules:
+    - if: $RELEASE == "daily"
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: manual
+      allow_failure: true
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: "/certs"
+    DOCKER_TLS_VERIFY: 1
+    DOCKER_CERT_PATH: "/certs/client"
+    LORI_REPOSITORY_URL: https://gitlab.com/cttc-lena/lori.git
+    LORI_VERSION: lori-v1.0
+    CCACHE_BASEDIR_VALUE: ns-3-ccache-storage
+  before_script:
+    - apk add --no-cache bash git curl
+    # Make sure that no Near-RT RIC is running before the job starts
+    - bash tools/lori-ci/run-lori-ci.sh cleanup
+  script:
+    - git clone -b $NS3_RELEASE_VERSION --depth=1 $NS3_REPOSITORY_URL
+    - ln -s ${PWD} ns-3-dev/contrib/nr
+    - git clone -b $LORI_VERSION --depth=1 $LORI_REPOSITORY_URL ns-3-dev/contrib/lori
+    - git -C ns-3-dev/contrib/lori log -1
+    - mkdir -p $CCACHE_BASEDIR_VALUE
+    - export CCACHE_DIR=${PWD}/$CCACHE_BASEDIR_VALUE
+    - bash tools/lori-ci/run-lori-ci.sh run
+  after_script:
+    # Make sure that no Near-RT RIC is left running, also when the job failed
+    - apk add --no-cache bash
+    - bash tools/lori-ci/run-lori-ci.sh cleanup
+  artifacts:
+    when: always
+    paths:
+      - ns-3-dev/lori-ci-logs/
+    expire_in: 2 weeks
+  cache:
+    key: "ccache-$CI_JOB_NAME"
+    paths:
+      - $CCACHE_BASEDIR_VALUE/
+  timeout: 4h
+  tags:
+    - CTTC-ORAN

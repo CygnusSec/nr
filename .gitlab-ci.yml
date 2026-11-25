@@ -517,3 +517,4 @@ include:
   - '.gitlab-ci-gcc.yml'
   - '.gitlab-ci-code-linting.yml'
   - '.gitlab-ci-mac.yml'
+  - '.gitlab-ci-lori.yml'
