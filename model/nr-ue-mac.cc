@@ -1369,6 +1369,7 @@ void
 NrUeMac::DoStartContentionBasedRandomAccessProcedure()
 {
     NS_LOG_FUNCTION(this);
+    m_preambleTransmissionCounter = 0;
     RandomlySelectAndSendRaPreamble();
 }
 
