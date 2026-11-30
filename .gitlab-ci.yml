@@ -436,7 +436,7 @@ documentation:
     # works with the current Pillow wheel, so no Pillow pin or from-source build
     # is needed. setuptools < 81 is kept only so the stock seqdiag 3.0.0 sdist
     # still installs; reportlab is the seqdiag PDF backend; cmake comes from pip.
-    - pip install seqdiag==3.0.0 "git+https://github.com/yuzutech/blockdiag.git" reportlab "setuptools<81" cmake==$CMAKE_VERSION
+    - pip install seqdiag==3.0.0 "git+https://github.com/yuzutech/blockdiag.git@v3.4.3" reportlab "setuptools<81" cmake==$CMAKE_VERSION
     # blockdiag only autodetects Japanese fonts, so the reportlab PDF backend
     # needs a font pointed at explicitly (fonts-freefont-ttf installed above).
     - printf '[seqdiag]\nfontpath = /usr/share/fonts/truetype/freefont/FreeSans.ttf\n' > "$HOME/.blockdiagrc"
