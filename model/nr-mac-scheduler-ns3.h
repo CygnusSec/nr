@@ -573,6 +573,46 @@ class NR_EXPORT NrMacSchedulerNs3 : public NrMacScheduler
      */
     void SetRachUlGrantMcs(uint8_t v);
 
+    /**
+     * @brief Set the maximum number of DL PRBs per slot that a UE can be assigned
+     *
+     * Set by the Near-RT RIC (E2SM-RC Style 2/Action 6, per-UE maximum PRB
+     * policy ratio). The limit is applied by the OFDMA schedulers in units of
+     * RBGs, rounding down: a limit smaller than one RBG means that the UE is not
+     * scheduled in DL. The limit is kept after the UE leaves the cell, so a new
+     * UE that gets the same RNTI inherits it until the RIC sets a new one.
+     *
+     * @param rnti RNTI of the UE
+     * @param oranMaxPrbs maximum number of DL PRBs per slot
+     */
+    void SetOranDlPrbLimitForUe(uint16_t rnti, uint32_t oranMaxPrbs);
+
+    /**
+     * @brief Set the O-RAN scheduling weight of a UE
+     *
+     * Set by the Near-RT RIC (E2SM-RC Style 2/Action 2, UE scheduling weight).
+     *
+     * @note Not used currently: the weight is stored, but no NR scheduler uses
+     * it yet. Included for a future implementation.
+     *
+     * @param rnti RNTI of the UE
+     * @param weight scheduling weight (0-100)
+     */
+    void SetOranSchedulingWeightForUe(uint16_t rnti, long weight);
+
+    /**
+     * @brief Set the maximum number of DL PRBs of a slice
+     *
+     * Set by the Near-RT RIC (E2SM-RC Style 2/Action 1, slice-level PRB quota).
+     *
+     * @note Not used currently: the limit is stored, but no NR scheduler uses
+     * it yet. Included for a future implementation.
+     *
+     * @param sliceId slice identifier
+     * @param maxPrbs maximum number of DL PRBs of the slice
+     */
+    void SetOranDlSlicePrbLimit(uint32_t sliceId, uint32_t maxPrbs);
+
   protected:
     /**
      * @brief Create an UE representation for the scheduler.
@@ -747,6 +787,13 @@ class NR_EXPORT NrMacSchedulerNs3 : public NrMacScheduler
 
     bool m_activeDlAi{false}; //!< Flag for activating AI for downlink
     bool m_activeUlAi{false}; //!< Flag for activating AI for uplink
+
+    std::unordered_map<uint16_t, uint32_t>
+        m_oranDlMaxPrbPerUe; //!< O-RAN per-UE DL PRB cap (RNTI -> max PRBs)
+    std::unordered_map<uint16_t, long>
+        m_oranSchedulingWeight; //!< O-RAN per-UE scheduling weight (RNTI -> weight 0-100)
+    std::unordered_map<uint32_t, uint32_t>
+        m_oranDlSliceMaxPrb; //!< O-RAN per-slice DL PRB cap (sliceId -> max PRBs)
 
   private:
     /**

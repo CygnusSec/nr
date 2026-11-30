@@ -35,8 +35,8 @@ add_function_parentheses = True
 copyright = "2026"
 author = ""
 
-version = "5.2.0"
-release = "5.2.0"
+version = "5.3.0"
+release = "5.3.0"
 
 # -- Options for LaTeX output ---------------------------------------------
 

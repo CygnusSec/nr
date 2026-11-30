@@ -173,7 +173,7 @@ NrA3RsrpHandoverAlgorithm::DoReportUeMeas(uint16_t rnti, NrRrcSap::MeasResults m
                 if ((bestNeighbourRsrp < it->rsrpResult) &&
                     (it->rsrpResult >= minTargetRsrpRange) &&
                     (!it->haveRsrqResult || it->rsrqResult >= minTargetRsrqRange) &&
-                    IsValidNeighbour(it->physCellId))
+                    IsValidNeighbour(rnti, it->physCellId))
                 {
                     bestNeighbourCellId = it->physCellId;
                     bestNeighbourRsrp = it->rsrpResult;
@@ -204,9 +204,20 @@ NrA3RsrpHandoverAlgorithm::DoReportUeMeas(uint16_t rnti, NrRrcSap::MeasResults m
 } // end of DoReportUeMeas
 
 bool
-NrA3RsrpHandoverAlgorithm::IsValidNeighbour(uint16_t cellId)
+NrA3RsrpHandoverAlgorithm::IsValidNeighbour(uint16_t rnti, uint16_t cellId)
 {
-    NS_LOG_FUNCTION(this << cellId);
+    NS_LOG_FUNCTION(this << rnti << cellId);
+
+    // O-RAN cell switch restriction list (E2SM-RC Style 3/Action 4): the Near-RT
+    // RIC may forbid handover toward certain cells, for every UE of the gNB. Such
+    // a cell is not a valid handover target. The list is held by the gNB RRC and
+    // queried over the handover management SAP.
+    if (m_handoverManagementSapUser->IsHandoverRestricted(rnti, cellId))
+    {
+        NS_LOG_INFO("Neighbour cellId " << cellId << " is on the O-RAN restriction list for rnti "
+                                        << rnti << "; not a valid handover target");
+        return false;
+    }
 
     /**
      * @todo In the future, this function can be expanded to validate whether the

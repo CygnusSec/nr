@@ -213,6 +213,7 @@ for each nr release.
 
 | nr version     | ns-3 version  | Build system  | Release date       |
 | :------------: | :-----------: | :-----------: | ------------------ |
+| 5g-lena-v5.3.y | ns-3.49       | cmake         | November 30, 2026  |
 | 5g-lena-v5.2.y | ns-3.49       | cmake         | November 20, 2026  |
 | 5g-lena-v5.1.y | ns-3.48       | cmake         | August 6, 2026     |
 | 5g-lena-v5.0.y | ns-3.48       | cmake         | July 3, 2026       |

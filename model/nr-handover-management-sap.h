@@ -88,6 +88,20 @@ class NR_EXPORT NrHandoverManagementSapUser
      */
     virtual void TriggerHandover(uint16_t rnti, uint16_t targetCellId) = 0;
 
+    /**
+     * @brief Query whether handover of a UE toward a candidate target cell is
+     *        forbidden by the O-RAN cell switch restriction list.
+     * @param rnti Radio Network Temporary Identity of the UE being evaluated
+     * @param targetCellId the cell ID of the candidate target cell
+     * @return true if the target cell is on the restriction list of the gNB,
+     *         installed by the Near-RT RIC (E2SM-RC Style 3/Action 4), in which
+     *         case the handover must be blocked; false otherwise
+     *
+     * The handover algorithm calls this before selecting a target cell so that
+     * cells the RIC has restricted are not considered as handover destinations.
+     */
+    virtual bool IsHandoverRestricted(uint16_t rnti, uint16_t targetCellId) = 0;
+
 }; // end of class NrHandoverManagementSapUser
 
 /**
@@ -154,6 +168,7 @@ class MemberNrHandoverManagementSapUser : public NrHandoverManagementSapUser
     std::vector<uint8_t> AddUeMeasReportConfigForHandover(
         NrRrcSap::ReportConfigEutra reportConfig) override;
     void TriggerHandover(uint16_t rnti, uint16_t targetCellId) override;
+    bool IsHandoverRestricted(uint16_t rnti, uint16_t targetCellId) override;
 
   private:
     C* m_owner; ///< the owner class
@@ -179,6 +194,13 @@ void
 MemberNrHandoverManagementSapUser<C>::TriggerHandover(uint16_t rnti, uint16_t targetCellId)
 {
     return m_owner->DoTriggerHandover(rnti, targetCellId);
+}
+
+template <class C>
+bool
+MemberNrHandoverManagementSapUser<C>::IsHandoverRestricted(uint16_t rnti, uint16_t targetCellId)
+{
+    return m_owner->DoIsHandoverRestricted(rnti, targetCellId);
 }
 
 } // end of namespace ns3
