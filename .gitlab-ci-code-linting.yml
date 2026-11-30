@@ -199,6 +199,8 @@ clang-tidy-19:
     when: on_failure
   interruptible: true
   timeout: 3h
+  tags:
+    - CTTC
 
 # Check commit format and style
 check-commit-message:
