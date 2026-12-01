@@ -20,7 +20,10 @@ namespace ns3
 {
 
 /**
- * LTE RLC Acknowledged Mode (AM), see 3GPP TS 36.322
+ * RLC Acknowledged Mode (AM). The ARQ, the status reports and the PDU formats follow the LTE
+ * RLC (3GPP TS 36.322). By default, the receiving side delivers each SDU as soon as all its bytes
+ * are received, as the AM RLC of 3GPP TS 38.322 does, and the PDCP restores the order
+ * (OutOfOrderDelivery).
  */
 class NR_EXPORT NrRlcAm : public NrRlc
 {
@@ -40,6 +43,17 @@ class NR_EXPORT NrRlcAm : public NrRlc
      * @param p packet
      */
     void DoTransmitPdcpPdu(Ptr<Packet> p) override;
+
+    /**
+     * RLC SAP: whether the entity would buffer a PDCP PDU of the given size now. If not, the
+     * entity reports the SDU in its TxDrop trace and transmits its buffer status, as a discard
+     * in DoTransmitPdcpPdu does.
+     *
+     * @param sdu the PDCP SDU
+     * @param pduSize the size in bytes of the PDCP PDU that the SDU would become
+     * @return true if the entity would buffer the PDU
+     */
+    bool DoAdmitPdcpSdu(Ptr<const Packet> sdu, uint32_t pduSize) override;
 
     /**
      * MAC SAP
@@ -93,9 +107,27 @@ class NR_EXPORT NrRlcAm : public NrRlc
     void ReassembleAndDeliver(Ptr<Packet> packet);
 
     /**
+     * Out-of-order delivery (TS 38.322 clause 5.2.3.2.3): deliver the SDUs that an AMD PDU just
+     * placed in the reception buffer completes, and hold its edge segments until their SDUs are
+     * complete. The PDU stays in the reception buffer, marked as delivered and without its bytes.
+     *
+     * @param seqNumber the SN of the AMD PDU just placed in the reception buffer
+     */
+    void DeliverAmdPduOutOfOrder(nr::SequenceNumber10 seqNumber);
+
+    /**
      * Buffer status report
      */
     void DoTransmitBufferStatusReport();
+
+    /**
+     * Whether DoTransmitPdcpPdu discards a PDCP PDU of the given size on arrival, because it does
+     * not fit in the transmission buffer.
+     *
+     * @param pduSize the size in bytes of the PDCP PDU
+     * @return true if the PDU is discarded on arrival
+     */
+    bool IsDiscardedOnArrival(uint32_t pduSize) const;
 
   private:
     /// Grant the STATUS PDU robustness test access to private transmit window state
@@ -154,7 +186,8 @@ class NR_EXPORT NrRlcAm : public NrRlc
         nr::SequenceNumber10 m_seqNumber;      ///< sequence number
         std::list<Ptr<Packet>> m_byteSegments; ///< byte segments
 
-        bool m_pduComplete; ///< PDU complete?
+        bool m_pduComplete;      ///< PDU complete?
+        bool m_delivered{false}; ///< whether its SDUs went up out of order already
     };
 
     std::map<uint16_t, PduBuffer> m_rxonBuffer; ///< Reception buffer
@@ -213,7 +246,8 @@ class NR_EXPORT NrRlcAm : public NrRlc
     bool m_maxRetxReachedNotified{false};
 
     bool m_txOpportunityForRetxAlwaysBigEnough; ///< transmit opportunity for retransmit?
-    bool m_pollRetransmitTimerJustExpired;      ///< poll retransmit timer just expired?
+    bool m_outOfOrderDelivery{true}; ///< whether to deliver each SDU once complete (TS 38.322)
+    bool m_pollRetransmitTimerJustExpired; ///< poll retransmit timer just expired?
 
     /**
      * SDU Reassembling state

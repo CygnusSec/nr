@@ -20,12 +20,14 @@
  * delivered SDU. A data-integrity case additionally drives a transmitting entity
  * through segmentation and concatenation and verifies byte-exactly that the receiving
  * entity delivers the transmitted SDUs in order, under lossless, reordered and
- * ARQ-retransmission conditions.
+ * ARQ-retransmission conditions, and an out-of-order case verifies the delivery of TS 38.322,
+ * the default, under the same conditions.
  */
 
 #include "nr-rlc-test-utils.h"
 #include "nr-test-entities.h"
 
+#include "ns3/boolean.h"
 #include "ns3/log.h"
 #include "ns3/nr-rlc-am-header.h"
 #include "ns3/nr-rlc-am.h"
@@ -35,6 +37,8 @@
 #include "ns3/simulator.h"
 #include "ns3/uinteger.h"
 
+#include <algorithm>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -355,7 +359,9 @@ NrRlcAmReassemblyResyncTestCase::DoRun()
  * in order, with two PDUs swapped (HARQ reordering), and with one PDU withheld and
  * delivered last (an ARQ retransmission closing the gap) -- verifying byte-exactly
  * that every SDU is delivered equal to what was transmitted, in order, and that
- * nothing is delivered past an open gap (AM delivers strictly in sequence).
+ * nothing is delivered past an open gap. The receiving entities run without
+ * OutOfOrderDelivery, the in-sequence delivery of the LTE RLC AM that the attribute
+ * keeps. NrRlcAmOutOfOrderDeliveryTestCase covers the delivery of TS 38.322.
  */
 class NrRlcAmDataIntegrityTestCase : public NrRlcTestCaseBase
 {
@@ -390,6 +396,7 @@ NrRlcAmDataIntegrityTestCase::DoRun()
     // Scenario 1: all PDUs delivered in order -- every SDU arrives byte-exact.
     {
         Ptr<NrRlcAm> rxRlc = CreateObject<NrRlcAm>();
+        rxRlc->SetAttribute("OutOfOrderDelivery", BooleanValue(false));
         NrRlcTestCaptureMac rxCapture;
         rxRlc->SetNrMacSapProvider(&rxCapture);
         NrRlcTestSduSink sink;
@@ -405,6 +412,7 @@ NrRlcAmDataIntegrityTestCase::DoRun()
     // the receiving window restores SN order and every SDU arrives byte-exact.
     {
         Ptr<NrRlcAm> rxRlc = CreateObject<NrRlcAm>();
+        rxRlc->SetAttribute("OutOfOrderDelivery", BooleanValue(false));
         NrRlcTestCaptureMac rxCapture;
         rxRlc->SetNrMacSapProvider(&rxCapture);
         NrRlcTestSduSink sink;
@@ -427,6 +435,7 @@ NrRlcAmDataIntegrityTestCase::DoRun()
         const uint32_t retxIndex = pdus.size() / 2;
 
         Ptr<NrRlcAm> rxRlc = CreateObject<NrRlcAm>();
+        rxRlc->SetAttribute("OutOfOrderDelivery", BooleanValue(false));
         NrRlcTestCaptureMac rxCapture;
         rxRlc->SetNrMacSapProvider(&rxCapture);
         NrRlcTestSduSink sink;
@@ -486,6 +495,7 @@ NrRlcAmDataIntegrityTestCase::DoRun()
         GrantTxOpportunities(newTxRlc, 44, 20);
 
         Ptr<NrRlcAm> rxRlc = CreateObject<NrRlcAm>();
+        rxRlc->SetAttribute("OutOfOrderDelivery", BooleanValue(false));
         NrRlcTestCaptureMac rxCapture;
         rxRlc->SetNrMacSapProvider(&rxCapture);
         NrRlcTestSduSink sink;
@@ -509,6 +519,210 @@ NrRlcAmDataIntegrityTestCase::DoRun()
         std::vector<NrRlcSduSpec> expected = {{'X', 30}};
         expected.insert(expected.end(), txSdus.begin(), txSdus.end());
         VerifyDelivered(sink, expected, "epoch mix with re-establishment");
+    }
+
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup tests
+ *
+ * @brief Test of NrRlcAm::DoAdmitPdcpSdu, which the PDCP entity asks before it takes an SDU.
+ *
+ * The entity refuses a PDU that does not fit in MaxTxBufferSize, the case in which
+ * DoTransmitPdcpPdu discards it on arrival. The refusal fires the TxDrop trace once and stores
+ * nothing, and a PDU that fits is taken.
+ */
+class NrRlcAmTxAdmissionTestCase : public NrRlcTestCaseBase
+{
+  public:
+    NrRlcAmTxAdmissionTestCase()
+        : NrRlcTestCaseBase("Test RLC AM TX: the PDU that a full buffer would discard is refused "
+                            "before the PDCP takes the SDU")
+    {
+    }
+
+  private:
+    void DoRun() override
+    {
+        Ptr<NrRlcAm> rlc = CreateObject<NrRlcAm>();
+        rlc->SetAttribute("MaxTxBufferSize", UintegerValue(250));
+        NrRlcTestCaptureMac capture;
+        rlc->SetNrMacSapProvider(&capture);
+        rlc->TraceConnectWithoutContext("TxDrop",
+                                        MakeCallback(&NrRlcTestCaseBase::HandleTxDrop, this));
+        NrRlcSapProvider* sap = rlc->GetNrRlcSapProvider();
+        rlc->DoTransmitPdcpPdu(Create<Packet>(100));
+        rlc->DoTransmitPdcpPdu(Create<Packet>(100));
+        NS_TEST_ASSERT_MSG_EQ(sap->AdmitPdcpSdu(Create<Packet>(98), 100),
+                              false,
+                              "a PDU that does not fit in the buffer is refused");
+        NS_TEST_ASSERT_MSG_EQ(m_dropCount, 1, "the refusal fires the TxDrop trace once");
+        NS_TEST_ASSERT_MSG_EQ(sap->AdmitPdcpSdu(Create<Packet>(48), 50),
+                              true,
+                              "a PDU that fits is taken, since the refused one was not stored");
+        Simulator::Destroy();
+    }
+};
+
+/**
+ * @ingroup tests
+ *
+ * @brief Test of the out-of-order delivery of the RLC AM (TS 38.322 clauses 4.2.1.3.3 and
+ * 5.2.3.2.3), which NrRlcAm runs by default.
+ *
+ * A transmitting NrRlcAm segments and concatenates SDUs with distinct, identifiable payloads into
+ * AMD PDUs. The receiving entity delivers each SDU as soon as all its bytes are received. In
+ * order without loss, every SDU leaves in order. With two PDUs swapped, every SDU leaves. With a
+ * mid-stream PDU withheld, every SDU without a byte in it leaves at once, in order, the STATUS
+ * PDU still NACKs the missing SN, and the retransmission delivers the SDUs that it completes. In
+ * every case each SDU is delivered exactly once and byte-exact, and a duplicate of a PDU
+ * delivers nothing.
+ */
+class NrRlcAmOutOfOrderDeliveryTestCase : public NrRlcTestCaseBase
+{
+  public:
+    NrRlcAmOutOfOrderDeliveryTestCase()
+        : NrRlcTestCaseBase("Test RLC AM: out-of-order delivery under segmentation, reordering "
+                            "and retransmission")
+    {
+    }
+
+  private:
+    void DoRun() override;
+
+    /**
+     * Verify that each expected SDU was delivered exactly once and byte-exact, in any order.
+     *
+     * @param sink the sink holding the delivered SDUs
+     * @param expected the expected SDUs
+     * @param label scenario label for the assertion messages
+     */
+    void VerifyDeliveredOnce(const NrRlcTestSduSink& sink,
+                             const std::vector<NrRlcSduSpec>& expected,
+                             const std::string& label)
+    {
+        NS_TEST_ASSERT_MSG_EQ(sink.m_sdus.size(),
+                              expected.size(),
+                              label << ": number of delivered SDUs");
+        for (const auto& [fill, size] : expected)
+        {
+            const auto copies =
+                std::count_if(sink.m_sdus.begin(), sink.m_sdus.end(), [&](Ptr<Packet> sdu) {
+                    return IsUniformSdu(sdu, fill, size);
+                });
+            NS_TEST_ASSERT_MSG_EQ(copies,
+                                  1,
+                                  label << ": SDU '" << (char)fill
+                                        << "' must be delivered once, byte-exact");
+        }
+    }
+};
+
+void
+NrRlcAmOutOfOrderDeliveryTestCase::DoRun()
+{
+    const std::vector<NrRlcSduSpec> txSdus =
+        {{'A', 45}, {'B', 52}, {'C', 59}, {'D', 66}, {'E', 73}, {'F', 80}};
+
+    Ptr<NrRlcAm> txRlc = CreateObject<NrRlcAm>();
+    NrRlcTestCaptureMac txCapture;
+    txRlc->SetNrMacSapProvider(&txCapture);
+    QueueSdus(txRlc, txSdus);
+    GrantTxOpportunities(txRlc, 44, 20);
+    const std::vector<Ptr<Packet>>& pdus = txCapture.m_pdus;
+    CheckSegmentationAndConcatenation<NrRlcAmHeader>(pdus);
+
+    // Scenario 1: all PDUs in order. The default receiver delivers every SDU in order.
+    {
+        Ptr<NrRlcAm> rxRlc = CreateObject<NrRlcAm>();
+        BooleanValue outOfOrderDelivery;
+        rxRlc->GetAttribute("OutOfOrderDelivery", outOfOrderDelivery);
+        NS_TEST_ASSERT_MSG_EQ(outOfOrderDelivery.Get(),
+                              true,
+                              "the RLC AM delivers as TS 38.322 by default");
+        NrRlcTestCaptureMac rxCapture;
+        rxRlc->SetNrMacSapProvider(&rxCapture);
+        NrRlcTestSduSink sink;
+        rxRlc->SetNrRlcSapUser(sink.GetSapUser());
+        for (const auto& pdu : pdus)
+        {
+            DeliverPduToRlc(rxRlc, pdu);
+        }
+        VerifyDelivered(sink, txSdus, "lossless in-order");
+    }
+
+    // Scenario 2: two adjacent PDUs swapped (HARQ processes deliver out of order): every SDU is
+    // delivered once, byte-exact.
+    {
+        Ptr<NrRlcAm> rxRlc = CreateObject<NrRlcAm>();
+        NrRlcTestCaptureMac rxCapture;
+        rxRlc->SetNrMacSapProvider(&rxCapture);
+        NrRlcTestSduSink sink;
+        rxRlc->SetNrRlcSapUser(sink.GetSapUser());
+        std::vector<Ptr<Packet>> reordered = pdus;
+        std::swap(reordered.at(2), reordered.at(3));
+        for (const auto& pdu : reordered)
+        {
+            DeliverPduToRlc(rxRlc, pdu);
+        }
+        VerifyDeliveredOnce(sink, txSdus, "reordered");
+    }
+
+    // Scenario 3: one mid-stream PDU withheld and delivered last, like an ARQ retransmission
+    // closing the gap. The SDUs without a byte in it leave at once, in order, the receiver still
+    // NACKs the missing SN, and the retransmission delivers the rest, once.
+    {
+        const uint32_t retxIndex = pdus.size() / 2;
+        NrRlcAmHeader withheldHeader;
+        pdus.at(retxIndex)->PeekHeader(withheldHeader);
+        const std::set<uint8_t> withheldFills = FillsInPdu<NrRlcAmHeader>(pdus.at(retxIndex));
+
+        Ptr<NrRlcAm> rxRlc = CreateObject<NrRlcAm>();
+        NrRlcTestCaptureMac rxCapture;
+        rxRlc->SetNrMacSapProvider(&rxCapture);
+        NrRlcTestSduSink sink;
+        rxRlc->SetNrRlcSapUser(sink.GetSapUser());
+        for (uint32_t i = 0; i < pdus.size(); i++)
+        {
+            if (i != retxIndex)
+            {
+                DeliverPduToRlc(rxRlc, pdus.at(i));
+            }
+        }
+
+        std::vector<NrRlcSduSpec> beforeRetx;
+        for (const auto& sdu : txSdus)
+        {
+            if (withheldFills.count(sdu.first) == 0)
+            {
+                beforeRetx.push_back(sdu);
+            }
+        }
+        NS_TEST_ASSERT_MSG_EQ((beforeRetx.size() < txSdus.size()),
+                              true,
+                              "the withheld PDU must carry a byte of an SDU");
+        VerifyDelivered(sink, beforeRetx, "gap open");
+
+        // t-Reordering (10 ms) expires and triggers a STATUS report that NACKs the missing SN.
+        // (Bounded run: RLC BSR timers self-reschedule while data is outstanding.)
+        Simulator::Stop(MilliSeconds(15));
+        Simulator::Run();
+        GrantTxOpportunities(rxRlc, 20, 1);
+        NS_TEST_ASSERT_MSG_EQ(rxCapture.m_pdus.empty(), false, "a STATUS report must be sent");
+        NrRlcAmHeader status;
+        rxCapture.m_pdus.back()->PeekHeader(status);
+        NS_TEST_ASSERT_MSG_EQ(status.IsControlPdu(), true, "a STATUS PDU must be emitted");
+        NS_TEST_ASSERT_MSG_EQ(status.IsNackPresent(withheldHeader.GetSequenceNumber()),
+                              true,
+                              "the STATUS must NACK the withheld SN");
+
+        DeliverPduToRlc(rxRlc, pdus.at(retxIndex));
+        VerifyDeliveredOnce(sink, txSdus, "retransmission closes the gap");
+        DeliverPduToRlc(rxRlc, pdus.at(retxIndex));
+        NS_TEST_ASSERT_MSG_EQ(sink.m_sdus.size(),
+                              txSdus.size(),
+                              "a duplicate of the retransmission delivers nothing");
     }
 
     Simulator::Destroy();
@@ -784,6 +998,8 @@ class NrRlcAmStatusTestSuite : public TestSuite
         AddTestCase(new NrRlcAmStaleStatusTestCase(), Duration::QUICK);
         AddTestCase(new NrRlcAmReassemblyResyncTestCase(), Duration::QUICK);
         AddTestCase(new NrRlcAmDataIntegrityTestCase(), Duration::QUICK);
+        AddTestCase(new NrRlcAmOutOfOrderDeliveryTestCase(), Duration::QUICK);
+        AddTestCase(new NrRlcAmTxAdmissionTestCase(), Duration::QUICK);
         AddTestCase(new NrRlcAmStatusTriggerTestCase(), Duration::QUICK);
         AddTestCase(new NrRlcAmPollingTestCase(), Duration::QUICK);
         AddTestCase(new NrRlcAmWindowTestCase(), Duration::QUICK);

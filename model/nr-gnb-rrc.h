@@ -1848,6 +1848,18 @@ class NR_EXPORT NrGnbRrc : public Object
      * used for each type of QoS flow.
      */
     NrQosFlowToRlcMapping_t m_qosFlowToRlcMapping;
+
+    uint8_t m_pdcpSnLength{12};                  ///< the PdcpSnLength attribute
+    Time m_pdcpTReorderingUm{MilliSeconds(100)}; ///< the PdcpTReorderingUm attribute
+    Time m_pdcpTReorderingAm{MilliSeconds(100)}; ///< the PdcpTReorderingAm attribute
+    bool m_pdcpOutOfOrderDelivery{false};        ///< the PdcpOutOfOrderDelivery attribute
+
+    /**
+     * The PDCP-Config of a new DRB, from the PDCP attributes
+     * @param rlcAm whether the DRB uses RLC AM, whose t-Reordering is PdcpTReorderingAm
+     * @return the PDCP-Config
+     */
+    NrRrcSap::PdcpConfig GetPdcpConfig(bool rlcAm) const;
     /**
      * The `SystemInformationPeriodicity` attribute. The interval for sending
      * system information.

@@ -14,6 +14,7 @@
 #include "ns3/ptr.h"
 #include "ns3/simulator.h"
 
+#include <array>
 #include <list>
 #include <stdint.h>
 
@@ -92,6 +93,26 @@ class NR_EXPORT NrRrcSap
         };
 
         Direction choice; ///< direction choice
+    };
+
+    /**
+     * The fields of the PDCP-Config of a DRB (3GPP TS 38.331) that the model uses: the SN sizes,
+     * t-Reordering and outOfOrderDelivery. The defaults are a SN of 12 bits, a t-Reordering of
+     * 100 ms and in-order delivery.
+     */
+    struct NR_EXPORT PdcpConfig
+    {
+        uint8_t snSizeUl{12};           ///< pdcp-SN-SizeUL: 12 or 18 bits
+        uint8_t snSizeDl{12};           ///< pdcp-SN-SizeDL: 12 or 18 bits
+        bool tReorderingPresent{true};  ///< whether t-Reordering is present (absent: infinity)
+        uint16_t tReorderingMs{100};    ///< t-Reordering in ms, one of T_REORDERING_VALUES_MS
+        bool outOfOrderDelivery{false}; ///< whether outOfOrderDelivery is configured
+
+        /// The values of t-Reordering, in ms, in the order of their ENUMERATED (TS 38.331)
+        static constexpr std::array<uint16_t, 36> T_REORDERING_VALUES_MS = {
+            0,   1,   2,   4,    5,    8,    10,   15,   20,   30,   40,   50,
+            60,  80,  100, 120,  140,  160,  180,  200,  220,  240,  260,  280,
+            300, 500, 750, 1000, 1250, 1500, 1750, 2000, 2250, 2500, 2750, 3000};
     };
 
     /// LogicalChannelConfig structure
@@ -236,6 +257,7 @@ class NR_EXPORT NrRrcSap
     {
         uint8_t qosFlowIdentity;                   ///< QoS flow identity
         uint8_t drbIdentity;                       ///< DRB identity
+        PdcpConfig pdcpConfig;                     ///< PDCP config
         RlcConfig rlcConfig;                       ///< RLC config
         uint8_t logicalChannelIdentity;            ///< logical channel identify
         LogicalChannelConfig logicalChannelConfig; ///< logical channel config

@@ -20,12 +20,19 @@ limitations, organised by layer, are:
 
 * **RLC.** The Acknowledged Mode entity does not model a successful-delivery indication to the upper
   layers, SDU discard requested by PDCP, or RLC re-establishment, and it does not re-segment the
-  retransmission buffer (exactly one PDU is built per transmission opportunity). See the
+  retransmission buffer (exactly one PDU is built per transmission opportunity). The PDU formats,
+  the concatenation of SDUs into one PDU and the SN of 10 bits are those of the LTE RLC
+  ([TS36322]_). The NR RLC ([TS38322]_, clauses 4.4, 6.2.2.3 and 6.2.2.4) does not concatenate: each
+  PDU carries one SDU or SDU segment, with the SI and SO fields and a SN of 6 or 12 bits in UM and
+  of 12 or 18 bits in AM, and the MAC carries each RLC PDU in a MAC subPDU of its own (3GPP TS
+  38.321, clause 6.1.2). These formats are not modelled yet and are left for future work. See the
   :doc:`RLC layer <rlc-layer>` section.
-* **PDCP.** There is no ROHC header compression, no ciphering/deciphering, no integrity protection,
-  no in-sequence delivery or duplicate elimination at re-establishment, and no duplicate discarding;
-  the entity has no hyperframe number and no PDCP control PDUs, and uses only the 12-bit sequence
-  number (the 15-/18-bit NR formats are not present). See the :doc:`PDCP layer <pdcp-layer>` section.
+* **PDCP.** There is no ROHC header compression, no ciphering/deciphering, no integrity protection
+  (an SRB carries no MAC-I), no timer-based SDU discard in the entity, no PDCP control PDUs, no
+  retransmission of the unconfirmed SDUs at the re-establishment of an AM DRB or at a data recovery,
+  and no duplication. The reception with reordering, duplicate discard and t-Reordering, the
+  out-of-order delivery, the SNs of 12 and 18 bits and the re-establishment at a handover are
+  modelled. See the :doc:`PDCP layer <pdcp-layer>` section.
 * **SDAP.** SDAP is not implemented as a layer: there is no SDAP header, no QoS-flow-to-DRB
   multiplexing (the mapping is a fixed one-to-one relation), no reflective QoS and no end-marker
   handling. See the :doc:`SDAP layer <sdap-layer>` section.

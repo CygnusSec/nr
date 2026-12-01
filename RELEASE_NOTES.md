@@ -89,6 +89,27 @@ New user-visible features
   home network, and it keeps its home addresses. The UEs move between the
   networks through radio link failures and cell selection. Covered by the new
   ``nr-core-roaming`` test suite.
+- ``NrPdcp`` now follows 3GPP TS 38.323: it numbers the SDUs with a COUNT and a
+  SN of 12 or 18 bits, and its receiver discards duplicates and delivers in
+  order of COUNT with t-Reordering (clauses 5.2.1 to 5.2.2.3), or each SDU at
+  once with outOfOrderDelivery. The gNB RRC configures the PDCP of each DRB, its
+  own and the UE's, through the ``PdcpConfig`` of the ``DrbToAddMod`` (the
+  PDCP-Config of 3GPP TS 38.331), from the new ``NrGnbRrc::PdcpSnLength``,
+  ``NrGnbRrc::PdcpTReorderingUm``, ``NrGnbRrc::PdcpTReorderingAm`` and
+  ``NrGnbRrc::PdcpOutOfOrderDelivery`` attributes. At a handover, the UE
+  re-establishes the PDCP of its DRBs (clause 5.1.2). An SDU that the RLC would
+  discard on arrival is dropped before the PDCP takes it, without a COUNT, so
+  that the RLC no longer discards an SDU that the PDCP numbered (3GPP TS 38.322
+  clause 5.4). Covered by the new ``nr-test-pdcp`` and ``nr-test-pdcp-um-loss``
+  test suites.
+- ``NrRlcUm`` and ``NrRlcAm`` now deliver each SDU as soon as all its bytes are
+  received, without reordering, as the receiving RLC of 3GPP TS 38.322 does
+  (clauses 4.2.1.2.3, 4.2.1.3.3 and 4.4), and the PDCP of 3GPP TS 38.323
+  restores the order (clause 5.2.2.1). Ported from the LTE module, they kept the
+  in-sequence delivery of the LTE RLC (3GPP TS 36.322 clause 4.4) and held the
+  SDUs behind a lost PDU for up to ``NrRlcUm::ReorderingTimer`` (100 ms by
+  default). Covered by new cases of the ``nr-test-rlc-um-rx`` and
+  ``nr-test-rlc-am-status`` test suites.
 - The GTP-U packets between the gNBs and the SGW now carry the PDU Session
   Container extension header with the QFI, in both directions, as on the N3
   interface of 5G core networks (4 more bytes per packet). ``NrGtpuHeader`` now
@@ -226,6 +247,13 @@ Bugs fixed
   a signal without precoding is now split evenly across its transmit ports.
 - Fixed the CSI-IM based CSI using the interference covariance measured with
   the CSI-RS instead of the averaged one when ``NrUePhy::AlphaCovMat`` is not 1.
+- Fixed the out-of-order delivery of ``NrRlcUm`` passing the SDU that the first
+  data field of a PDU completes after the complete SDUs of the same PDU, so that
+  the upper layers received them out of order. The SDUs of a PDU now leave in
+  the order of its data fields, the order in which they were transmitted. This
+  is a correction of the model: the case comes from the concatenation of the LTE
+  RLC (3GPP TS 36.322), which the NR RLC does not do (3GPP TS 38.322 clause
+  4.4). Covered by a new case of the ``nr-test-rlc-um-rx`` test suite.
 - Fixed HARQ-IR (``NrEesmIrT1`` and ``NrEesmIrT2``) gaining nothing from the
   retransmissions that bring the effective code rate below the lowest code rate
   of the modulation order of the transport block: the 3rd and 4th transmissions

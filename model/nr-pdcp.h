@@ -10,16 +10,27 @@
 #include "nr-pdcp-sap.h"
 #include "nr-rlc-sap.h"
 
+#include "ns3/event-id.h"
 #include "ns3/nr-export.h"
+#include "ns3/nstime.h"
 #include "ns3/object.h"
 #include "ns3/trace-source-accessor.h"
 #include "ns3/traced-value.h"
+
+#include <map>
 
 namespace ns3
 {
 
 /**
- * LTE PDCP entity, see 3GPP TS 36.323
+ * PDCP entity. The transmitting side numbers the SDUs with a COUNT, made of a hyper frame number
+ * (HFN) and a SN of 12 or 18 bits. The receiving side follows 3GPP TS 38.323 clause 5.2.2: it
+ * derives the COUNT of each PDU from RX_DELIV, discards the duplicates and what arrives below
+ * RX_DELIV, and delivers in ascending order of COUNT, waiting for a missing PDU until t-Reordering
+ * expires, or delivers each SDU at once if outOfOrderDelivery is configured. The RRC configures
+ * the SN lengths, t-Reordering and outOfOrderDelivery (the PDCP-Config of 3GPP TS 38.331). The
+ * ciphering, the integrity protection, the header compression and the MAC-I of the SRBs are not
+ * modeled.
  */
 class NR_EXPORT NrPdcp : public Object // SimpleRefCount<NrPdcp>
 {
@@ -80,17 +91,62 @@ class NR_EXPORT NrPdcp : public Object // SimpleRefCount<NrPdcp>
      */
     NrRlcSapUser* GetNrRlcSapUser();
 
-    /// maximum PDCP SN
+    /// the number of SNs of 12 bits
     static const uint16_t MAX_PDCP_SN = 4096;
 
     /**
-     * Status variables of the PDCP
+     * The state that the PDCP of an AM DRB keeps across a handover (the COUNT values of the SN
+     * STATUS TRANSFER, 3GPP TS 38.423 clause 9.1.1.4)
      */
     struct NR_EXPORT Status
     {
-        uint16_t txSn; ///< TX sequence number
-        uint16_t rxSn; ///< RX sequence number
+        uint32_t txCount{0}; ///< TX_NEXT, the COUNT of the next PDCP SDU to transmit
+        uint32_t rxCount{0}; ///< RX_DELIV, the COUNT of the first PDCP SDU not yet delivered
     };
+
+    /**
+     * Set the length of the SNs that this entity transmits and receives (pdcp-SN-SizeUL and
+     * pdcp-SN-SizeDL of the PDCP-Config, 3GPP TS 38.331)
+     *
+     * @param txBits 12 or 18
+     * @param rxBits 12 or 18
+     */
+    void SetSnLength(uint8_t txBits, uint8_t rxBits);
+
+    /**
+     * Set the value of t-Reordering (3GPP TS 38.323 clause 7.3). Time::Max () stands for the
+     * infinity that the UE applies when the field is absent (3GPP TS 38.331, PDCP-Config). If
+     * t-Reordering is running, it restarts with the new value and RX_REORD = RX_NEXT (clause
+     * 5.2.2.3).
+     *
+     * @param tReordering the value of t-Reordering
+     */
+    void SetTReordering(Time tReordering);
+
+    /**
+     * Set whether outOfOrderDelivery is configured (3GPP TS 38.323 clause 5.2.2.1)
+     *
+     * @param outOfOrderDelivery whether to deliver each SDU at once
+     */
+    void SetOutOfOrderDelivery(bool outOfOrderDelivery);
+
+    /**
+     * Re-establish the entity as 3GPP TS 38.323 clause 5.1.2 does for an SRB or a UM DRB: stop
+     * t-Reordering, deliver the stored SDUs in ascending order of COUNT (a UM DRB) or discard
+     * them (an SRB), and set TX_NEXT, RX_NEXT and RX_DELIV to their initial values.
+     *
+     * @param deliverStoredSdus true for a UM DRB, false for an SRB
+     */
+    void Reestablish(bool deliverStoredSdus);
+
+    /**
+     * Take over the state of the entity of an AM DRB that the RRC re-creates at a handover, which
+     * 3GPP TS 38.323 clause 5.1.2 keeps: TX_NEXT, RX_NEXT, RX_DELIV, the stored SDUs and
+     * t-Reordering, which keeps running until the instant it was due.
+     *
+     * @param other the entity that the new one replaces, left empty
+     */
+    void TakeOverStateFrom(Ptr<NrPdcp> other);
 
     /**
      *
@@ -165,19 +221,52 @@ class NR_EXPORT NrPdcp : public Object // SimpleRefCount<NrPdcp>
     TracedCallback<uint16_t, uint8_t, uint32_t, uint64_t> m_rxPdu;
 
   private:
-    /**
-     * State variables. See section 7.1 in TS 36.323
-     */
-    uint16_t m_txSequenceNumber;
-    /**
-     * State variables. See section 7.1 in TS 36.323
-     */
-    uint16_t m_rxSequenceNumber;
+    /// A PDCP SDU in the reception buffer
+    struct StoredSdu
+    {
+        Ptr<Packet> sdu;       ///< the SDU, null once delivered
+        bool delivered{false}; ///< whether it was delivered out of order already
+    };
 
     /**
-     * Constants. See section 7.2 in TS 36.323
+     * Deliver an SDU to the upper layer
+     *
+     * @param sdu the SDU
      */
-    static const uint16_t m_maxPdcpSn = 4095;
+    void DeliverToUpperLayer(Ptr<Packet> sdu);
+
+    /**
+     * Deliver the stored SDUs with consecutive COUNT values from RX_DELIV on and update RX_DELIV
+     * to the first COUNT not received (3GPP TS 38.323 clauses 5.2.2.1 and 5.2.2.2)
+     */
+    void DeliverConsecutiveFromRxDeliv();
+
+    /// Called when t-Reordering expires (3GPP TS 38.323 clause 5.2.2.2)
+    void ExpireReordering();
+
+    /// Start t-Reordering if RX_DELIV < RX_NEXT, unless it is infinite (clause 5.2.2.1)
+    void StartReorderingIfNeeded();
+
+    // State variables (3GPP TS 38.323 clause 7.1), as COUNT values
+    uint32_t m_txNext{0};    ///< TX_NEXT
+    uint32_t m_rxNext{0};    ///< RX_NEXT
+    uint32_t m_rxDeliv{0};   ///< RX_DELIV
+    uint32_t m_rxReorder{0}; ///< RX_REORD
+
+    uint8_t m_txSnLength{12};                 ///< length of the transmitted SNs, in bits
+    uint8_t m_rxSnLength{12};                 ///< length of the received SNs, in bits
+    Time m_tReordering{MilliSeconds(100)};    ///< t-Reordering (Time::Max () for infinity)
+    bool m_outOfOrderDelivery{false};         ///< whether outOfOrderDelivery is configured
+    std::map<uint32_t, StoredSdu> m_rxBuffer; ///< the reception buffer, by COUNT
+
+    EventId m_reorderingTimer; ///< t-Reordering, scheduled only when it is finite
+
+    /**
+     * Whether the timer t-Reordering is running (TS 38.323 clause 5.2.2.1), finite or infinite:
+     * it starts when a COUNT is missing and stops when the hole is filled or it expires. This is
+     * the state of the timer, not a configuration: outOfOrderDelivery decides the delivery
+     */
+    bool m_reorderingRunning{false};
 };
 
 } // namespace ns3

@@ -7,8 +7,8 @@ digraph NrPdcpDataFlow {
     upper [shape="ellipse", fillcolor="white", label="RRC / EPC bearer"]
     lower [shape="ellipse", fillcolor="white", label="RLC entity"]
 
-    tx [label="TX: DoTransmitPdcpSdu\ntag NrPdcpTag(now); SN = m_txSequenceNumber++ (mod 4096);\nadd 2-byte header (D/C=DATA, 12-bit SN); fire TxPDU trace"]
-    rx [label="RX: DoReceivePdu\nNrPdcpTag -> delay; fire RxPDU trace; remove header;\nm_rxSequenceNumber = SN+1; deliver in arrival order (no reordering)"]
+    tx [label="TX: DoTransmitPdcpSdu\ntag NrPdcpTag(now); COUNT = TX_NEXT++;\nadd header (D/C=DATA, SN = low 12 or 18 bits of COUNT,\n2 or 3 bytes); fire TxPDU trace"]
+    rx [label="RX: DoReceivePdu\nNrPdcpTag -> delay; fire RxPDU trace; remove header;\nCOUNT from RX_DELIV and SN; discard duplicates and COUNT below RX_DELIV;\ndeliver in COUNT order (t-Reordering) or at once (outOfOrderDelivery)"]
 
     upper -> tx    [label="TransmitPdcpSdu (NrPdcpSapProvider)"]
     tx -> lower    [label="TransmitPdcpPdu (NrRlcSapProvider)"]

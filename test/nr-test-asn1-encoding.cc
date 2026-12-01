@@ -187,6 +187,11 @@ NrRrcHeaderTestCase::CreateRadioResourceConfigDedicated()
     NrRrcSap::RlcConfig rlcConfig;
     rlcConfig.choice = NrRrcSap::RlcConfig::UM_BI_DIRECTIONAL;
     drbToAddMod.rlcConfig = rlcConfig;
+    drbToAddMod.pdcpConfig.snSizeUl = 18;
+    drbToAddMod.pdcpConfig.snSizeDl = 12;
+    drbToAddMod.pdcpConfig.tReorderingPresent = true;
+    drbToAddMod.pdcpConfig.tReorderingMs = 50;
+    drbToAddMod.pdcpConfig.outOfOrderDelivery = true;
 
     NrRrcSap::LogicalChannelConfig logicalChannelConfig2;
     logicalChannelConfig2.priority = 7;
@@ -279,6 +284,24 @@ NrRrcHeaderTestCase::AssertEqualRadioResourceConfigDedicated(
         NS_TEST_ASSERT_MSG_EQ(it3->qosFlowIdentity, it4->qosFlowIdentity, "qosFlowIdentity");
         NS_TEST_ASSERT_MSG_EQ(it3->drbIdentity, it4->drbIdentity, "drbIdentity");
         NS_TEST_ASSERT_MSG_EQ(it3->rlcConfig.choice, it4->rlcConfig.choice, "rlcConfig.choice");
+        NS_TEST_ASSERT_MSG_EQ(+it3->pdcpConfig.snSizeUl,
+                              +it4->pdcpConfig.snSizeUl,
+                              "pdcpConfig.snSizeUl");
+        NS_TEST_ASSERT_MSG_EQ(+it3->pdcpConfig.snSizeDl,
+                              +it4->pdcpConfig.snSizeDl,
+                              "pdcpConfig.snSizeDl");
+        NS_TEST_ASSERT_MSG_EQ(it3->pdcpConfig.tReorderingPresent,
+                              it4->pdcpConfig.tReorderingPresent,
+                              "pdcpConfig.tReorderingPresent");
+        if (it3->pdcpConfig.tReorderingPresent)
+        {
+            NS_TEST_ASSERT_MSG_EQ(it3->pdcpConfig.tReorderingMs,
+                                  it4->pdcpConfig.tReorderingMs,
+                                  "pdcpConfig.tReorderingMs");
+        }
+        NS_TEST_ASSERT_MSG_EQ(it3->pdcpConfig.outOfOrderDelivery,
+                              it4->pdcpConfig.outOfOrderDelivery,
+                              "pdcpConfig.outOfOrderDelivery");
         NS_TEST_ASSERT_MSG_EQ(it3->logicalChannelIdentity,
                               it4->logicalChannelIdentity,
                               "logicalChannelIdentity");
@@ -1763,6 +1786,98 @@ NrBandwidthEnumRoundTripTestCase::DoRun()
 /**
  * @ingroup nr-test
  *
+ * @brief The PDCP-Config of a DRB-ToAddMod (TS 38.331 V19.4.0, clause 6.3.2) comes out of the
+ * deserialization unchanged: the SN of 12 or 18 bits of each direction, each of the 36 values of
+ * t-Reordering and its absence (infinity), and outOfOrderDelivery. The model carries these
+ * fields in the pdcp-Config of the DRB-ToAddMod that its RRC encodes.
+ */
+class NrPdcpConfigRoundTripTestCase : public NrRrcHeaderTestCase
+{
+  public:
+    NrPdcpConfigRoundTripTestCase()
+        : NrRrcHeaderTestCase("Testing the PDCP-Config of a DRB-ToAddMod")
+    {
+    }
+
+    void DoRun() override
+    {
+        std::vector<NrRrcSap::PdcpConfig> configs;
+        for (uint8_t snSizeUl : {12, 18})
+        {
+            for (uint8_t snSizeDl : {12, 18})
+            {
+                for (bool outOfOrderDelivery : {false, true})
+                {
+                    NrRrcSap::PdcpConfig config;
+                    config.snSizeUl = snSizeUl;
+                    config.snSizeDl = snSizeDl;
+                    config.outOfOrderDelivery = outOfOrderDelivery;
+                    config.tReorderingPresent = false;
+                    configs.push_back(config);
+                    config.tReorderingPresent = true;
+                    for (uint16_t ms : NrRrcSap::PdcpConfig::T_REORDERING_VALUES_MS)
+                    {
+                        config.tReorderingMs = ms;
+                        configs.push_back(config);
+                    }
+                }
+            }
+        }
+
+        for (const auto& config : configs)
+        {
+            NrRrcSap::RrcConnectionReconfiguration msg{};
+            msg.rrcTransactionIdentifier = 2;
+            msg.haveRadioResourceConfigDedicated = true;
+            msg.radioResourceConfigDedicated.havePhysicalConfigDedicated = false;
+            NrRrcSap::DrbToAddMod drb{};
+            drb.qosFlowIdentity = 1;
+            drb.drbIdentity = 1;
+            drb.logicalChannelIdentity = 4;
+            drb.rlcConfig.choice = NrRrcSap::RlcConfig::UM_BI_DIRECTIONAL;
+            drb.pdcpConfig = config;
+            drb.logicalChannelConfig.priority = 7;
+            drb.logicalChannelConfig.fiveQi = NrQosFlow::NGBR_VIDEO_TCP_DEFAULT;
+            drb.logicalChannelConfig.prioritizedBitRateKbps = 256;
+            drb.logicalChannelConfig.bucketSizeDurationMs = 50;
+            drb.logicalChannelConfig.logicalChannelGroup = 2;
+            msg.radioResourceConfigDedicated.drbToAddModList.push_back(drb);
+
+            NrRrcConnectionReconfigurationHeader source;
+            source.SetMessage(msg);
+            packet = Create<Packet>();
+            packet->AddHeader(source);
+            NrRrcConnectionReconfigurationHeader destination;
+            packet->RemoveHeader(destination);
+
+            const auto out = destination.GetMessage();
+            NS_TEST_ASSERT_MSG_EQ(out.radioResourceConfigDedicated.drbToAddModList.size(),
+                                  1,
+                                  "one DRB comes out");
+            const NrRrcSap::PdcpConfig& received =
+                out.radioResourceConfigDedicated.drbToAddModList.front().pdcpConfig;
+            NS_TEST_ASSERT_MSG_EQ(+received.snSizeUl, +config.snSizeUl, "pdcp-SN-SizeUL");
+            NS_TEST_ASSERT_MSG_EQ(+received.snSizeDl, +config.snSizeDl, "pdcp-SN-SizeDL");
+            NS_TEST_ASSERT_MSG_EQ(received.tReorderingPresent,
+                                  config.tReorderingPresent,
+                                  "the presence of t-Reordering");
+            if (config.tReorderingPresent)
+            {
+                NS_TEST_ASSERT_MSG_EQ(received.tReorderingMs,
+                                      config.tReorderingMs,
+                                      "the value of t-Reordering");
+            }
+            NS_TEST_ASSERT_MSG_EQ(received.outOfOrderDelivery,
+                                  config.outOfOrderDelivery,
+                                  "outOfOrderDelivery");
+        }
+        NS_TEST_ASSERT_MSG_EQ(configs.size(), 8 * 37, "every configuration was tried");
+    }
+};
+
+/**
+ * @ingroup nr-test
+ *
  * @brief Asn1Encoding Test Suite
  */
 class NrAsn1EncodingSuite : public TestSuite
@@ -1786,6 +1901,7 @@ NrAsn1EncodingSuite::NrAsn1EncodingSuite()
     AddTestCase(new NrRrcConnectionReestablishmentCompleteTestCase(), TestCase::Duration::QUICK);
     AddTestCase(new NrRrcConnectionRejectTestCase(), TestCase::Duration::QUICK);
     AddTestCase(new NrMeasurementReportTestCase(), TestCase::Duration::QUICK);
+    AddTestCase(new NrPdcpConfigRoundTripTestCase(), TestCase::Duration::QUICK);
     AddTestCase(new NrBandwidthRoundTripTestCase(), TestCase::Duration::QUICK);
     AddTestCase(new NrBandwidthEnumRoundTripTestCase(), TestCase::Duration::QUICK);
 }

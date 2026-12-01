@@ -42,6 +42,22 @@ class NR_EXPORT NrRlcSapProvider
      * @param params the TransmitPdcpPduParameters
      */
     virtual void TransmitPdcpPdu(TransmitPdcpPduParameters params) = 0;
+
+    /**
+     * Ask the RLC entity, before the PDCP entity takes an SDU from the upper layer, whether the
+     * RLC entity would buffer the PDCP PDU that the SDU would become. An entity that would
+     * discard the PDU on arrival reports the SDU in its TxDrop trace and returns false. The SDU
+     * is then dropped above the PDCP entity, which never associates a COUNT with it. An entity
+     * that does not override this method takes every PDU.
+     *
+     * @param sdu the PDCP SDU
+     * @param pduSize the size in bytes of the PDCP PDU that the SDU would become
+     * @return true if the RLC entity would buffer the PDU
+     */
+    virtual bool AdmitPdcpSdu(Ptr<const Packet> sdu, uint32_t pduSize)
+    {
+        return true;
+    }
 };
 
 /**
@@ -85,6 +101,14 @@ class NrRlcSpecificNrRlcSapProvider : public NrRlcSapProvider
      */
     void TransmitPdcpPdu(TransmitPdcpPduParameters params) override;
 
+    /**
+     * Interface implemented from NrRlcSapProvider
+     * @param sdu the PDCP SDU
+     * @param pduSize the size in bytes of the PDCP PDU that the SDU would become
+     * @return true if the RLC entity would buffer the PDU
+     */
+    bool AdmitPdcpSdu(Ptr<const Packet> sdu, uint32_t pduSize) override;
+
   private:
     C* m_rlc; ///< the RLC
 };
@@ -100,6 +124,13 @@ void
 NrRlcSpecificNrRlcSapProvider<C>::TransmitPdcpPdu(TransmitPdcpPduParameters params)
 {
     m_rlc->DoTransmitPdcpPdu(params.pdcpPdu);
+}
+
+template <class C>
+bool
+NrRlcSpecificNrRlcSapProvider<C>::AdmitPdcpSdu(Ptr<const Packet> sdu, uint32_t pduSize)
+{
+    return m_rlc->DoAdmitPdcpSdu(sdu, pduSize);
 }
 
 /// NrRlcSpecificNrRlcSapUser class

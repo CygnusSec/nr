@@ -21,7 +21,9 @@ namespace ns3
  *
  * This class has fields corresponding to those in an PDCP header as well as
  * methods for serialization to and deserialization from a byte buffer.
- * It follows 3GPP TS 36.323 Packet Data Convergence Protocol (PDCP) specification.
+ * It follows the PDCP Data PDU of a DRB of 3GPP TS 38.323 (clauses 6.2.2.2 and 6.2.2.3): the D/C
+ * bit, the reserved bits and a SN of 12 bits (2 bytes) or 18 bits (3 bytes). The SN length must
+ * be set before deserializing. The MAC-I of the SRBs (clause 6.3.4) is not modeled.
  */
 class NR_EXPORT NrPdcpHeader : public Header
 {
@@ -45,7 +47,21 @@ class NR_EXPORT NrPdcpHeader : public Header
      *
      * @param sequenceNumber sequence number
      */
-    void SetSequenceNumber(uint16_t sequenceNumber);
+    void SetSequenceNumber(uint32_t sequenceNumber);
+
+    /**
+     * @brief Set the length of the SN, which sets the size of the header
+     *
+     * @param bits 12 or 18
+     */
+    void SetSnLength(uint8_t bits);
+
+    /**
+     * @brief Get the length of the SN
+     *
+     * @returns 12 or 18
+     */
+    uint8_t GetSnLength() const;
 
     /**
      * @brief Get DC bit
@@ -58,7 +74,7 @@ class NR_EXPORT NrPdcpHeader : public Header
      *
      * @returns sequence number
      */
-    uint16_t GetSequenceNumber() const;
+    uint32_t GetSequenceNumber() const;
 
     /// DcBit_t typedef
     enum
@@ -80,7 +96,8 @@ class NR_EXPORT NrPdcpHeader : public Header
 
   private:
     uint8_t m_dcBit;           ///< the DC bit
-    uint16_t m_sequenceNumber; ///< the sequence number
+    uint32_t m_sequenceNumber; ///< the sequence number
+    uint8_t m_snLength{12};    ///< the length of the SN, in bits
 };
 
 } // namespace ns3

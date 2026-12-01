@@ -267,6 +267,8 @@ NrUeManager::ConfigureSrb1()
         Ptr<NrPdcp> pdcp = CreateObject<NrPdcp>();
         pdcp->SetRnti(m_rnti);
         pdcp->SetLcId(lcid);
+        // The default SRB configuration of TS 38.331 clause 9.2.1: t-Reordering is infinity
+        pdcp->SetTReordering(Time::Max());
         pdcp->SetNrPdcpSapUser(m_drbPdcpSapUser);
         pdcp->SetNrRlcSapProvider(rlc->GetNrRlcSapProvider());
         rlc->SetNrRlcSapUser(pdcp->GetNrRlcSapUser());
@@ -497,9 +499,18 @@ NrUeManager::SetupDataRadioBearer(NrQosFlow flow,
     // if we are using RLC/SM we don't care of anything above RLC
     if (rlcTypeId != NrRlcSm::GetTypeId())
     {
+        // The PDCP-Config of the DRB goes to the UE in the DRB-ToAddMod. The gNB applies the same
+        // values to its own entity, which receives the uplink: the SN of the uplink, the SN of
+        // the downlink, t-Reordering and outOfOrderDelivery
+        drbInfo->m_pdcpConfig = m_rrc->GetPdcpConfig(rlcTypeId == NrRlcAm::GetTypeId());
         Ptr<NrPdcp> pdcp = CreateObject<NrPdcp>();
         pdcp->SetRnti(m_rnti);
         pdcp->SetLcId(lcid);
+        pdcp->SetSnLength(drbInfo->m_pdcpConfig.snSizeDl, drbInfo->m_pdcpConfig.snSizeUl);
+        pdcp->SetTReordering(drbInfo->m_pdcpConfig.tReorderingPresent
+                                 ? MilliSeconds(drbInfo->m_pdcpConfig.tReorderingMs)
+                                 : Time::Max());
+        pdcp->SetOutOfOrderDelivery(drbInfo->m_pdcpConfig.outOfOrderDelivery);
         pdcp->SetNrPdcpSapUser(m_drbPdcpSapUser);
         pdcp->SetNrRlcSapProvider(rlc->GetNrRlcSapProvider());
         rlc->SetNrRlcSapUser(pdcp->GetNrRlcSapUser());
@@ -863,11 +874,16 @@ NrUeManager::RecvHandoverRequestAck(NrEpcX2SapUser::HandoverRequestAckParams par
         // SN status transfer is only for AM RLC
         if (drbIt->second->m_rlc->GetObject<NrRlcAm>())
         {
+            // The COUNT values of the SN STATUS TRANSFER: the next COUNT of the downlink and the
+            // first COUNT of the uplink not yet delivered, carried whole as an HFN and a SN of
+            // 12 bits, the COUNT format of the X2 of the model
             NrPdcp::Status status = drbIt->second->m_pdcp->GetStatus();
             NrEpcX2Sap::ErabsSubjectToStatusTransferItem i;
             i.erabId = drbIt->second->m_qosFlowIdentity;
-            i.dlPdcpSn = status.txSn;
-            i.ulPdcpSn = status.rxSn;
+            i.dlPdcpSn = status.txCount & 0x0FFF;
+            i.dlHfn = status.txCount >> 12;
+            i.ulPdcpSn = status.rxCount & 0x0FFF;
+            i.ulHfn = status.rxCount >> 12;
             sst.erabsSubjectToStatusTransferList.push_back(i);
         }
     }
@@ -1124,8 +1140,8 @@ NrUeManager::RecvSnStatusTransfer(NrEpcX2SapUser::SnStatusTransferParams params)
          ++erabIt)
     {
         NrPdcp::Status status;
-        status.txSn = erabIt->dlPdcpSn;
-        status.rxSn = erabIt->ulPdcpSn;
+        status.txCount = (erabIt->dlHfn << 12) | erabIt->dlPdcpSn;
+        status.rxCount = (erabIt->ulHfn << 12) | erabIt->ulPdcpSn;
         uint8_t drbId = nr::Qfi2Drbid(erabIt->erabId);
         auto drbIt = m_drbMap.find(drbId);
         NS_ASSERT_MSG(drbIt != m_drbMap.end(), "could not find DRBID " << (uint32_t)drbId);
@@ -1834,6 +1850,7 @@ NrUeManager::BuildRadioResourceConfigDedicated()
         NrRrcSap::DrbToAddMod dtam{};
         dtam.qosFlowIdentity = it->second->m_qosFlowIdentity;
         dtam.drbIdentity = it->second->m_drbIdentity;
+        dtam.pdcpConfig = it->second->m_pdcpConfig;
         dtam.rlcConfig = it->second->m_rlcConfig;
         dtam.logicalChannelIdentity = it->second->m_logicalChannelIdentity;
         dtam.logicalChannelConfig = it->second->m_logicalChannelConfig;
@@ -2166,6 +2183,41 @@ NrGnbRrc::GetTypeId()
                                 "RlcAmAlways",
                                 PER_BASED,
                                 "PacketErrorRateBased"))
+            .AddAttribute("PdcpSnLength",
+                          "Length in bits of the PDCP SN of the DRBs, in both directions: 12 or 18 "
+                          "(pdcp-SN-SizeUL and pdcp-SN-SizeDL of the PDCP-Config, TS 38.331). The "
+                          "gNB configures its own PDCP entities and the UE with it",
+                          UintegerValue(12),
+                          MakeUintegerAccessor(&NrGnbRrc::m_pdcpSnLength),
+                          MakeUintegerChecker<uint8_t>(12, 18))
+            .AddAttribute("PdcpTReorderingUm",
+                          "t-Reordering of the PDCP of the DRBs on RLC UM (TS 38.323 clause "
+                          "7.3), one of the values of the PDCP-Config of TS 38.331, from 0 to "
+                          "3000 ms, or Time::Max for the infinity of an absent field. The gNB "
+                          "configures its own PDCP entities, which receive the uplink, and the "
+                          "UE with it",
+                          TimeValue(MilliSeconds(100)),
+                          MakeTimeAccessor(&NrGnbRrc::m_pdcpTReorderingUm),
+                          MakeTimeChecker())
+            .AddAttribute("PdcpTReorderingAm",
+                          "t-Reordering of the PDCP of the DRBs on RLC AM, like "
+                          "PdcpTReorderingUm. Infinity, the default of the conformance tests "
+                          "(TS 38.508-1), would wait for the retransmissions of the RLC AM however "
+                          "long they take, but at a re-establishment the model does not retransmit "
+                          "the SDUs whose delivery the RLC did not confirm (TS 38.323 clause "
+                          "5.1.2), so the RLC data in flight at a handover is lost and would then "
+                          "hold the DRB for good",
+                          TimeValue(MilliSeconds(100)),
+                          MakeTimeAccessor(&NrGnbRrc::m_pdcpTReorderingAm),
+                          MakeTimeChecker())
+            .AddAttribute("PdcpOutOfOrderDelivery",
+                          "Whether the PDCP of the DRBs delivers each SDU at once "
+                          "(outOfOrderDelivery of the PDCP-Config, TS 38.331, and TS 38.323 "
+                          "clause 5.2.2.1). The gNB configures its own PDCP entities and the UE "
+                          "with it",
+                          BooleanValue(false),
+                          MakeBooleanAccessor(&NrGnbRrc::m_pdcpOutOfOrderDelivery),
+                          MakeBooleanChecker())
             .AddAttribute("SystemInformationPeriodicity",
                           "The interval for sending system information (Time value)",
                           TimeValue(MilliSeconds(80)),
@@ -3855,6 +3907,30 @@ NrGnbRrc::RemoveUe(uint16_t rnti)
     }
 
     m_rrcSapUser->RemoveUe(rnti); // Remove UE context at RRC protocol
+}
+
+NrRrcSap::PdcpConfig
+NrGnbRrc::GetPdcpConfig(bool rlcAm) const
+{
+    NS_ABORT_MSG_IF(m_pdcpSnLength != 12 && m_pdcpSnLength != 18,
+                    "PdcpSnLength is 12 or 18 (TS 38.331, PDCP-Config)");
+    NrRrcSap::PdcpConfig config;
+    config.snSizeUl = m_pdcpSnLength;
+    config.snSizeDl = m_pdcpSnLength;
+    config.outOfOrderDelivery = m_pdcpOutOfOrderDelivery;
+    const Time tReordering = rlcAm ? m_pdcpTReorderingAm : m_pdcpTReorderingUm;
+    config.tReorderingPresent = tReordering != Time::Max();
+    if (config.tReorderingPresent)
+    {
+        const auto& values = NrRrcSap::PdcpConfig::T_REORDERING_VALUES_MS;
+        const int64_t ms = tReordering.GetMilliSeconds();
+        NS_ABORT_MSG_IF(MilliSeconds(ms) != tReordering ||
+                            std::find(values.begin(), values.end(), ms) == values.end(),
+                        "The PDCP t-Reordering " << tReordering.As(Time::MS)
+                                                 << " is not a value of TS 38.331");
+        config.tReorderingMs = static_cast<uint16_t>(ms);
+    }
+    return config;
 }
 
 TypeId

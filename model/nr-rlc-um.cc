@@ -55,7 +55,12 @@ NrRlcUm::GetTypeId()
                           MakeUintegerAccessor(&NrRlcUm::m_maxTxBufferSize),
                           MakeUintegerChecker<uint32_t>())
             .AddAttribute("ReorderingTimer",
-                          "Value of the t-Reordering timer (See section 7.3 of 3GPP TS 36.322)",
+                          "Value of the timer of the receiving window. With OutOfOrderDelivery, "
+                          "it plays the role of the t-Reassembly of 3GPP TS 38.322 (clause "
+                          "5.2.2.2.4): it only discards the segments of SDUs whose other segments "
+                          "did not arrive, and no complete SDU waits for it. Without "
+                          "OutOfOrderDelivery, it is the t-Reordering of the LTE RLC (3GPP TS "
+                          "36.322, section 7.3), which holds the SDUs that follow a missing PDU",
                           TimeValue(MilliSeconds(100)),
                           MakeTimeAccessor(&NrRlcUm::m_reorderingTimerValue),
                           MakeTimeChecker())
@@ -80,9 +85,12 @@ NrRlcUm::GetTypeId()
                           MakeTimeAccessor(&NrRlcUm::m_bsrTimerValue),
                           MakeTimeChecker())
             .AddAttribute("OutOfOrderDelivery",
-                          "Whether to deliver RLC SDUs out of order without waiting for a "
-                          "reordering timer to expire",
-                          BooleanValue(false),
+                          "Whether to deliver each RLC SDU as soon as all its bytes are received, "
+                          "as the UM RLC of 3GPP TS 38.322 does (clauses 5.2.2.2.2 and "
+                          "5.2.2.2.3), where the PDCP restores the order. If false, the entity "
+                          "delivers in sequence and waits for missing PDUs, as the UM RLC of "
+                          "LTE (3GPP TS 36.322)",
+                          BooleanValue(true),
                           MakeBooleanAccessor(&NrRlcUm::m_outOfOrderDelivery),
                           MakeBooleanChecker());
     return tid;
@@ -102,42 +110,65 @@ NrRlcUm::DoDispose()
  * RLC SAP
  */
 
+bool
+NrRlcUm::IsDiscardedOnArrival(uint32_t pduSize) const
+{
+    if ((m_txBufferSize + pduSize > m_maxTxBufferSize) && (m_maxTxBufferSize != 0))
+    {
+        NS_LOG_INFO("Tx Buffer is full. RLC SDU discarded");
+        NS_LOG_LOGIC("MaxTxBufferSize = " << m_maxTxBufferSize);
+        NS_LOG_LOGIC("txBufferSize    = " << m_txBufferSize);
+        NS_LOG_LOGIC("packet size     = " << pduSize);
+        return true;
+    }
+    if (m_enablePdcpDiscarding)
+    {
+        uint32_t headOfLineDelayInMs = 0;
+        uint32_t discardTimerMs = (m_discardTimerMs > 0) ? m_discardTimerMs : m_packetDelayBudgetMs;
+
+        if (!m_txBuffer.empty())
+        {
+            headOfLineDelayInMs =
+                (Simulator::Now() - m_txBuffer.begin()->m_waitingSince).GetMilliSeconds();
+        }
+        NS_LOG_DEBUG("head of line delay in MS:" << headOfLineDelayInMs);
+        if (headOfLineDelayInMs > discardTimerMs)
+        {
+            NS_LOG_INFO("Tx HOL is higher than this packet can allow. RLC SDU discarded");
+            NS_LOG_DEBUG("headOfLineDelayInMs    = " << headOfLineDelayInMs);
+            NS_LOG_DEBUG("m_packetDelayBudgetMs    = " << m_packetDelayBudgetMs);
+            NS_LOG_DEBUG("packet size     = " << pduSize);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool
+NrRlcUm::DoAdmitPdcpSdu(Ptr<const Packet> sdu, uint32_t pduSize)
+{
+    NS_LOG_FUNCTION(this << m_rnti << (uint32_t)m_lcid << pduSize);
+    if (!IsDiscardedOnArrival(pduSize))
+    {
+        return true;
+    }
+    m_txDropTrace(sdu);
+    DoTransmitBufferStatusReport();
+    return false;
+}
+
 void
 NrRlcUm::DoTransmitPdcpPdu(Ptr<Packet> p)
 {
     NS_LOG_FUNCTION(this << m_rnti << (uint32_t)m_lcid << p->GetSize());
-    if ((m_txBufferSize + p->GetSize() <= m_maxTxBufferSize) || (m_maxTxBufferSize == 0))
+    if (IsDiscardedOnArrival(p->GetSize()))
     {
-        if (m_enablePdcpDiscarding)
-        {
-            // discard the packet
-            uint32_t headOfLineDelayInMs = 0;
-            uint32_t discardTimerMs =
-                (m_discardTimerMs > 0) ? m_discardTimerMs : m_packetDelayBudgetMs;
-
-            if (!m_txBuffer.empty())
-            {
-                headOfLineDelayInMs =
-                    (Simulator::Now() - m_txBuffer.begin()->m_waitingSince).GetMilliSeconds();
-            }
-            NS_LOG_DEBUG("head of line delay in MS:" << headOfLineDelayInMs);
-            if (headOfLineDelayInMs > discardTimerMs)
-            {
-                NS_LOG_INFO("Tx HOL is higher than this packet can allow. RLC SDU discarded");
-                NS_LOG_DEBUG("headOfLineDelayInMs    = " << headOfLineDelayInMs);
-                NS_LOG_DEBUG("m_packetDelayBudgetMs    = " << m_packetDelayBudgetMs);
-                NS_LOG_DEBUG("packet size     = " << p->GetSize());
-                m_txDropTrace(p);
-
-                // The packet has been discarded, so do not store it in the Tx buffer.
-                // A Buffer Status Report is still issued below to reflect the current state.
-                // A running report timer is left alone: new data arriving is what triggers a
-                // buffer status report, never a reason to stop reporting.
-                DoTransmitBufferStatusReport();
-                return;
-            }
-        }
-
+        // The packet has been discarded, so do not store it in the Tx buffer.
+        // A Buffer Status Report is still issued below to reflect the current state.
+        m_txDropTrace(p);
+    }
+    else
+    {
         /** Store PDCP PDU */
         NrRlcSduStatusTag tag;
         tag.SetStatus(NrRlcSduStatusTag::FULL_SDU);
@@ -147,15 +178,6 @@ NrRlcUm::DoTransmitPdcpPdu(Ptr<Packet> p)
         m_txBufferSize += p->GetSize();
         NS_LOG_LOGIC("NumOfBuffers = " << m_txBuffer.size());
         NS_LOG_LOGIC("txBufferSize = " << m_txBufferSize);
-    }
-    else
-    {
-        // Discard full RLC SDU
-        NS_LOG_INFO("Tx Buffer is full. RLC SDU discarded");
-        NS_LOG_LOGIC("MaxTxBufferSize = " << m_maxTxBufferSize);
-        NS_LOG_LOGIC("txBufferSize    = " << m_txBufferSize);
-        NS_LOG_LOGIC("packet size     = " << p->GetSize());
-        m_txDropTrace(p);
     }
 
     /** Transmit Buffer Status Report */
@@ -851,113 +873,11 @@ NrRlcUm::DeliverOutOfOrder(nr::SequenceNumber10 seqNumber)
     const uint8_t framingInfo = rlcHeader.GetFramingInfo();
     std::list<Ptr<Packet>> dataFields;
     SplitDataFields(rlcHeader, packet, dataFields);
-
-    // Unlike the in-order reassembly, whose state machine needs the PDUs in SN order, the
-    // segments at the edges of the PDU are held by SN, so that an SDU is reassembled whatever
-    // the order its PDUs arrive in (HARQ retransmissions overtake each other all the time).
-    OutOfOrderSegments segments;
-    if ((framingInfo & NrRlcHeader::NO_FIRST_BYTE) != 0)
-    {
-        segments.m_head = dataFields.front();
-        dataFields.pop_front();
-    }
-    if ((framingInfo & NrRlcHeader::NO_LAST_BYTE) != 0)
-    {
-        if (dataFields.empty())
-        {
-            segments.m_tail = segments.m_head;
-        }
-        else
-        {
-            segments.m_tail = dataFields.back();
-            dataFields.pop_back();
-        }
-    }
-
-    for (const auto& sdu : dataFields)
-    {
-        m_rlcSapUser->ReceivePdcpPdu(sdu);
-    }
-
-    if (!segments.m_head && !segments.m_tail)
-    {
-        return;
-    }
-    m_outOfOrderSegments[sn] = segments;
-    if (segments.m_head)
-    {
-        DeliverSegmentedSdu(sn);
-    }
-    auto it = m_outOfOrderSegments.find(sn);
-    if (it != m_outOfOrderSegments.end() && it->second.m_tail)
-    {
-        DeliverSegmentedSdu((seqNumber + 1).GetValue());
-    }
-}
-
-void
-NrRlcUm::DeliverSegmentedSdu(uint16_t boundary)
-{
-    NS_LOG_FUNCTION(this << boundary);
-
-    // The SNs carrying the segments of the SDU, from the PDU whose last data field starts it to
-    // the PDU whose first data field ends it; the PDUs in between carry a middle segment only.
-    std::deque<uint16_t> chain;
-    nr::SequenceNumber10 sn = nr::SequenceNumber10(boundary) - 1;
-    for (uint16_t n = 0;; n++)
-    {
-        auto it = m_outOfOrderSegments.find(sn.GetValue());
-        if (it == m_outOfOrderSegments.end() || !it->second.m_tail || n >= m_windowSize)
-        {
-            return;
-        }
-        chain.push_front(sn.GetValue());
-        if (it->second.m_head != it->second.m_tail)
-        {
-            break;
-        }
-        sn = sn - 1;
-    }
-    sn = nr::SequenceNumber10(boundary);
-    for (uint16_t n = 0;; n++)
-    {
-        auto it = m_outOfOrderSegments.find(sn.GetValue());
-        if (it == m_outOfOrderSegments.end() || !it->second.m_head || n >= m_windowSize)
-        {
-            return;
-        }
-        chain.push_back(sn.GetValue());
-        if (it->second.m_head != it->second.m_tail)
-        {
-            break;
-        }
-        sn++;
-    }
-
-    Ptr<Packet> sdu = m_outOfOrderSegments.at(chain.front()).m_tail->Copy();
-    m_outOfOrderSegments.at(chain.front()).m_tail = nullptr;
-    for (size_t i = 1; i < chain.size(); i++)
-    {
-        OutOfOrderSegments& segments = m_outOfOrderSegments.at(chain.at(i));
-        sdu->AddAtEnd(segments.m_head);
-        if (segments.m_tail == segments.m_head)
-        {
-            segments.m_tail = nullptr;
-        }
-        segments.m_head = nullptr;
-    }
-    for (uint16_t chainSn : chain)
-    {
-        const OutOfOrderSegments& segments = m_outOfOrderSegments.at(chainSn);
-        if (!segments.m_head && !segments.m_tail)
-        {
-            m_outOfOrderSegments.erase(chainSn);
-        }
-    }
-
-    NS_LOG_LOGIC("Delivering an SDU reassembled from SNs " << chain.front() << " to "
-                                                           << chain.back());
-    m_rlcSapUser->ReceivePdcpPdu(sdu);
+    DeliverDataFieldsOutOfOrder(seqNumber,
+                                dataFields,
+                                (framingInfo & NrRlcHeader::NO_FIRST_BYTE) != 0,
+                                (framingInfo & NrRlcHeader::NO_LAST_BYTE) != 0,
+                                m_windowSize);
 }
 
 void

@@ -11,6 +11,7 @@
 
 #include "ns3/log.h"
 
+#include <algorithm>
 #include <sstream>
 #include <stdio.h>
 
@@ -288,11 +289,11 @@ NrRrcAsn1Header::SerializeDrbToAddModList(std::list<NrRrcSap::DrbToAddMod> drbTo
         // Serialize DRB-ToAddMod sequence
         // 5 optional fields. Extension marker is present.
         std::bitset<5> drbToAddModListOptionalFieldsPresent = std::bitset<5>();
-        drbToAddModListOptionalFieldsPresent.set(4, true);  // eps-BearerIdentity present
-        drbToAddModListOptionalFieldsPresent.set(3, false); // pdcp-Config not present
-        drbToAddModListOptionalFieldsPresent.set(2, true);  // rlc-Config present
-        drbToAddModListOptionalFieldsPresent.set(1, true);  // logicalChannelIdentity present
-        drbToAddModListOptionalFieldsPresent.set(0, true);  // logicalChannelConfig present
+        drbToAddModListOptionalFieldsPresent.set(4, true); // eps-BearerIdentity present
+        drbToAddModListOptionalFieldsPresent.set(3, true); // pdcp-Config present
+        drbToAddModListOptionalFieldsPresent.set(2, true); // rlc-Config present
+        drbToAddModListOptionalFieldsPresent.set(1, true); // logicalChannelIdentity present
+        drbToAddModListOptionalFieldsPresent.set(0, true); // logicalChannelConfig present
         SerializeSequence(drbToAddModListOptionalFieldsPresent, true);
 
         // Serialize eps-BearerIdentity::=INTEGER (0..15)
@@ -300,6 +301,25 @@ NrRrcAsn1Header::SerializeDrbToAddModList(std::list<NrRrcSap::DrbToAddMod> drbTo
 
         // Serialize drb-Identity ::= INTEGER (1..32)
         SerializeInteger(it->drbIdentity, 1, 32);
+
+        // Serialize pdcp-Config: the fields of the PDCP-Config of a DRB (TS 38.331) that the
+        // model uses. 2 optional fields (t-Reordering, absent for infinity, and
+        // outOfOrderDelivery, ENUMERATED {true}, whose presence is its value)
+        std::bitset<2> pdcpConfigOptionalFieldsPresent;
+        pdcpConfigOptionalFieldsPresent.set(1, it->pdcpConfig.tReorderingPresent);
+        pdcpConfigOptionalFieldsPresent.set(0, it->pdcpConfig.outOfOrderDelivery);
+        SerializeSequence(pdcpConfigOptionalFieldsPresent, false);
+        SerializeEnum(2, it->pdcpConfig.snSizeUl == 18 ? 1 : 0); // pdcp-SN-SizeUL
+        SerializeEnum(2, it->pdcpConfig.snSizeDl == 18 ? 1 : 0); // pdcp-SN-SizeDL
+        if (it->pdcpConfig.tReorderingPresent)
+        {
+            const auto& values = NrRrcSap::PdcpConfig::T_REORDERING_VALUES_MS;
+            const auto value =
+                std::find(values.begin(), values.end(), it->pdcpConfig.tReorderingMs);
+            NS_ASSERT_MSG(value != values.end(), "not a value of t-Reordering");
+            // t-Reordering ENUMERATED {ms0, ..., ms3000, spare28, ..., spare1}
+            SerializeEnum(64, std::distance(values.begin(), value));
+        }
 
         switch (it->rlcConfig.choice)
         {
@@ -2606,7 +2626,26 @@ NrRrcAsn1Header::DeserializeDrbToAddModList(std::list<NrRrcSap::DrbToAddMod>* dr
         if (optionalFields[3])
         {
             // Deserialize pdcp-Config
-            // ...
+            std::bitset<2> pdcpConfigOptionalFields;
+            bIterator = DeserializeSequence(&pdcpConfigOptionalFields, false, bIterator);
+            int snSize;
+            bIterator = DeserializeEnum(2, &snSize, bIterator); // pdcp-SN-SizeUL
+            drbToAddMod.pdcpConfig.snSizeUl = snSize == 1 ? 18 : 12;
+            bIterator = DeserializeEnum(2, &snSize, bIterator); // pdcp-SN-SizeDL
+            drbToAddMod.pdcpConfig.snSizeDl = snSize == 1 ? 18 : 12;
+            drbToAddMod.pdcpConfig.tReorderingPresent = pdcpConfigOptionalFields[1];
+            if (pdcpConfigOptionalFields[1])
+            {
+                int tReordering;
+                bIterator = DeserializeEnum(64, &tReordering, bIterator); // t-Reordering
+                NS_ASSERT_MSG(
+                    tReordering <
+                        static_cast<int>(NrRrcSap::PdcpConfig::T_REORDERING_VALUES_MS.size()),
+                    "a spare value of t-Reordering");
+                drbToAddMod.pdcpConfig.tReorderingMs =
+                    NrRrcSap::PdcpConfig::T_REORDERING_VALUES_MS.at(tReordering);
+            }
+            drbToAddMod.pdcpConfig.outOfOrderDelivery = pdcpConfigOptionalFields[0];
         }
 
         if (optionalFields[2])

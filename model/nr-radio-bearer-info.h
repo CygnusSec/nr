@@ -73,6 +73,7 @@ class NR_EXPORT NrDataRadioBearerInfo : public NrRadioBearerInfo
     NrQosFlow m_qosFlow;                                   ///< QoS flow
     uint8_t m_qosFlowIdentity;                             ///< QFI
     uint8_t m_drbIdentity;                                 ///< DRB identity
+    NrRrcSap::PdcpConfig m_pdcpConfig;                     ///< PDCP config
     NrRrcSap::RlcConfig m_rlcConfig;                       ///< RLC config
     uint8_t m_logicalChannelIdentity;                      ///< logical channel identity
     NrRrcSap::LogicalChannelConfig m_logicalChannelConfig; ///< logical channel config

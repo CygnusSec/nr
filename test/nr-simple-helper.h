@@ -118,6 +118,21 @@ class NrSimpleHelper : public Object
      */
     void EnableUlPdcpTraces();
 
+    /**
+     * @return the PDCP entity of the gNB
+     */
+    Ptr<NrPdcp> GetGnbPdcp() const;
+
+    /**
+     * @return the PDCP entity of the UE
+     */
+    Ptr<NrPdcp> GetUePdcp() const;
+
+    /**
+     * @return the RLC entity of the gNB
+     */
+    Ptr<NrRlc> GetGnbRlc() const;
+
   protected:
     // inherited from Object
     void DoInitialize() override;
