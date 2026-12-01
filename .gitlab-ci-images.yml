@@ -1,0 +1,56 @@
+# Copyright (c) 2026 Centre Tecnologic de Telecomunicacions de Catalunya (CTTC)
+#
+# SPDX-License-Identifier: GPL-2.0-only
+
+# Prebuilt CI images, so jobs do not reinstall packages on every run.
+#
+# The images are tagged "latest" on the default branch. When a branch or MR
+# changes tools/ci-images/, the workflow rules set NR_CI_IMAGE_TAG to the
+# branch slug, so that pipeline builds and uses its own images and never
+# touches "latest". See tools/ci-images/build-ci-image.sh for when an image is
+# rebuilt, skipped, or copied from "latest". Start a pipeline from the web UI
+# with FORCE_IMAGE_REBUILD=true to rebuild unconditionally.
+#
+# Forks use the upstream images, unless a fork branch changes
+# tools/ci-images/: then it builds its images into the fork's own registry,
+# on the shared runners, and its pipeline uses those.
+
+.build-ci-image:
+  stage: images
+  image: quay.io/buildah/stable:latest
+  rules:
+    # Forks only build images when they change them
+    - if: '$CI_PROJECT_PATH != $NR_CI_UPSTREAM_PROJECT && $NR_CI_IMAGE_TAG == "latest"'
+      when: never
+    - when: always
+  variables:
+    NR_CI_IMAGE_MAX_AGE_DAYS: "14"
+    # Rootless, daemonless builds inside the job container
+    STORAGE_DRIVER: vfs
+    BUILDAH_ISOLATION: chroot
+  script:
+    - tools/ci-images/build-ci-image.sh $IMAGE_NAME $DERIVED_IMAGES
+  timeout: 1h
+  interruptible: false
+
+ci-image-arch:
+  extends: .build-ci-image
+  variables:
+    IMAGE_NAME: arch
+    DERIVED_IMAGES: arch-msan
+  timeout: 3h
+
+ci-image-ubuntu-24.04:
+  extends: .build-ci-image
+  variables:
+    IMAGE_NAME: ubuntu-24.04
+
+ci-image-lint:
+  extends: .build-ci-image
+  variables:
+    IMAGE_NAME: lint
+
+ci-image-docs:
+  extends: .build-ci-image
+  variables:
+    IMAGE_NAME: docs

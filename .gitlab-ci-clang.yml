@@ -12,31 +12,18 @@
 # The test is done under Linux.
 
 .weekly-build-clang-ubuntu24.04:
-  image: ubuntu:24.04
+  needs:
+    - job: ci-image-ubuntu-24.04
+      optional: true
+  image: $NR_CI_REGISTRY_IMAGE/ci-ubuntu-24.04:$NR_CI_IMAGE_TAG
   extends: .base-build
   rules:
     - if: $RELEASE == "weekly"
     - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
       when: manual
       allow_failure: true
-  before_script:
-    - apt --quiet update
-    - apt --quiet upgrade --yes
-    - apt --quiet install --yes --no-install-recommends
-      ca-certificates
-      clang-$CLANG lld-$CLANG libc++-$CLANG-dev libc++abi-$CLANG-dev
-      cmake ninja-build ccache build-essential
-      libboost-all-dev
-      libeigen3-dev
-      libgsl-dev $LIBGSL gsl-bin
-      libgtk-3-0 libgtk-3-dev
-      libsqlite3-dev sqlite3
-      libxml2 libxml2-dev
-      python3 python3-dev
-      ssh git
   variables:
     COMPILER: clang++-$CLANG
-    LIBGSL: libgsl27
 
 # CLANG 17
 weekly-build-clang-17-debug:

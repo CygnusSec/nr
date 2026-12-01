@@ -1,0 +1,20 @@
+# Copyright (c) 2026 Centre Tecnologic de Telecomunicacions de Catalunya (CTTC)
+#
+# SPDX-License-Identifier: GPL-2.0-only
+
+# Per-commit build jobs and weekly-clang-msan
+FROM archlinux:latest
+
+ARG CMAKE_VERSION
+
+RUN pacman-key --init \
+    && pacman -Sy --noconfirm archlinux-keyring \
+    && pacman -Syu --noconfirm \
+       base-devel gcc clang llvm libc++ ninja ccache git python python-pip \
+       openssh curl eigen sqlite \
+    && pacman -Scc --noconfirm
+
+RUN python3 -m venv /opt/ns3env \
+    && /opt/ns3env/bin/pip install --no-cache-dir cmake==${CMAKE_VERSION}
+
+ENV PATH=/opt/ns3env/bin:${PATH}

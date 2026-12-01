@@ -1,0 +1,39 @@
+# Copyright (c) 2026 Centre Tecnologic de Telecomunicacions de Catalunya (CTTC)
+#
+# SPDX-License-Identifier: GPL-2.0-only
+
+# weekly-clang-msan: the arch image plus MemorySanitizer-instrumented libc++,
+# libc++abi, libunwind and libsqlite3. MSan needs every linked C++ library
+# instrumented, and libc++ must match the clang version of the base image, so
+# this image is always rebuilt together with the arch one.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+ARG SQLITE_VERSION=3500400
+ARG SQLITE_YEAR=2025
+
+RUN LLVM_VERSION=$(clang --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1) \
+    && cd /tmp \
+    && curl -sLO https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_VERSION}/llvm-project-${LLVM_VERSION}.src.tar.xz \
+    && tar xf llvm-project-${LLVM_VERSION}.src.tar.xz \
+    && cmake -G Ninja -S llvm-project-${LLVM_VERSION}.src/runtimes -B llvm-msan-build \
+       -DCMAKE_BUILD_TYPE=Release \
+       -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+       -DLLVM_ENABLE_RUNTIMES="libcxx;libcxxabi;libunwind" \
+       -DLLVM_USE_SANITIZER=MemoryWithOrigins \
+       -DCMAKE_INSTALL_PREFIX=/opt/msan-libcxx \
+    && ninja -C llvm-msan-build install-cxx install-cxxabi install-unwind \
+    && rm -rf /tmp/llvm-project-${LLVM_VERSION}.src* /tmp/llvm-msan-build
+
+# The system libsqlite3 is uninstrumented, so MSan cannot see its writes and
+# reports every read back from its buffers (via SQLiteOutput) as uninitialized.
+RUN cd /tmp \
+    && curl -sLO https://sqlite.org/${SQLITE_YEAR}/sqlite-amalgamation-${SQLITE_VERSION}.zip \
+    && bsdtar xf sqlite-amalgamation-${SQLITE_VERSION}.zip \
+    && mkdir -p /opt/msan-sqlite/lib /opt/msan-sqlite/include \
+    && clang -fsanitize=memory -fsanitize-memory-track-origins -fPIC -shared -O1 -g \
+       sqlite-amalgamation-${SQLITE_VERSION}/sqlite3.c \
+       -o /opt/msan-sqlite/lib/libsqlite3.so -lpthread -ldl -lm \
+    && cp sqlite-amalgamation-${SQLITE_VERSION}/sqlite3.h \
+       sqlite-amalgamation-${SQLITE_VERSION}/sqlite3ext.h /opt/msan-sqlite/include/ \
+    && rm -rf /tmp/sqlite-amalgamation-${SQLITE_VERSION}*

@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 
 stages:
+  - images
   - code-linting
   - build
   - documentation
@@ -14,15 +15,43 @@ workflow:
   rules:
     - if: '$CI_PIPELINE_SOURCE == "web"'
       when: always
+    # Branches that change the CI images build and use their own image tag,
+    # in the fork's own registry when the pipeline runs in a fork
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_PROJECT_PATH != $NR_CI_UPSTREAM_PROJECT
+      changes:
+        - tools/ci-images/*
+      variables:
+        NR_CI_IMAGE_TAG: $CI_COMMIT_REF_SLUG
+        NR_CI_REGISTRY_IMAGE: $CI_REGISTRY_IMAGE
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - tools/ci-images/*
+      variables:
+        NR_CI_IMAGE_TAG: $CI_COMMIT_REF_SLUG
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
       when: never
+    - if: $CI_COMMIT_BRANCH && $CI_PROJECT_PATH != $NR_CI_UPSTREAM_PROJECT
+      changes:
+        - tools/ci-images/*
+      variables:
+        NR_CI_IMAGE_TAG: $CI_COMMIT_REF_SLUG
+        NR_CI_REGISTRY_IMAGE: $CI_REGISTRY_IMAGE
+    - if: $CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH
+      changes:
+        - tools/ci-images/*
+      variables:
+        NR_CI_IMAGE_TAG: $CI_COMMIT_REF_SLUG
     - if: $CI_COMMIT_BRANCH
 
 variables:
   NS3_RELEASE_VERSION: ns-3.49
   NS3_REPOSITORY_URL: https://gitlab.com/nsnam/ns-3-dev
   CMAKE_VERSION: 3.25.2
+  NR_CI_UPSTREAM_PROJECT: cttc-lena/nr
+  NR_CI_UPSTREAM_REGISTRY_IMAGE: registry.gitlab.com/cttc-lena/nr
+  NR_CI_REGISTRY_IMAGE: $NR_CI_UPSTREAM_REGISTRY_IMAGE
+  NR_CI_IMAGE_TAG: latest
 
 ###################### BUILD STAGE #############################################
 
@@ -31,6 +60,7 @@ variables:
 # the following variables: COMPILER (g++, clang++, ...) and
 # MODE (debug, default, release)
 .base-build:
+  needs: []
   stage: build
   script:
     - git clone -b $NS3_RELEASE_VERSION --depth=1 $NS3_REPOSITORY_URL
@@ -73,6 +103,9 @@ variables:
 
 # Defines the per-commit jobs. They are executed for any branch
 .base-per-commit-compile:
+  needs:
+    - job: ci-image-arch
+      optional: true
   extends: .base-build
   rules:
     # Skip per-commit builds on scheduled release pipelines; the dedicated
@@ -87,20 +120,7 @@ variables:
         - "**/*.h"
         - "**/CMakeLists.txt"
         - "**/*.cmake"
-  image: archlinux
-  before_script:
-    # Extra fluf to handle CTTC's MITM firewall and self-hosted gitlab instance
-    # - openssl s_client -showcerts -servername gitlab.cttc.es -connect gitlab.cttc.es:443 </dev/null 2>/dev/null | sed -ne '/-BEGIN CERTIFICATE-/,/-END CERTIFICATE-/p' > /etc/ssl/certs/gitlab.cttc.es.pem
-    # - openssl s_client -showcerts -servername doi.org -connect doi.org:443 </dev/null 2>/dev/null | sed -ne '/-BEGIN CERTIFICATE-/,/-END CERTIFICATE-/p' > /etc/ssl/certs/firewall.cttc.pem
-    # - update-ca-trust
-    # Proceed to normal behavior
-    - pacman-key --init
-    - pacman -Sy
-    - pacman -S --noconfirm archlinux-keyring
-    - pacman -Su --noconfirm base-devel gcc clang libc++ ninja ccache git python python-pip openssh eigen
-    - python3 -m venv ns3env
-    - source ./ns3env/bin/activate
-    - pip install cmake==$CMAKE_VERSION
+  image: $NR_CI_REGISTRY_IMAGE/ci-arch:$NR_CI_IMAGE_TAG
 
 per-commit-clang-debug:
   extends: .base-per-commit-compile
@@ -161,15 +181,18 @@ per-commit-gcc-release-sanitizers:
 
 # MemorySanitizer catches reads of uninitialized memory, which the other
 # sanitizers and valgrind miss. It requires every linked C++ library to be
-# instrumented, so the job first builds an MSan-instrumented libc++ matching
-# the clang version (cached across runs).
+# instrumented, so the job runs on the ci-arch-msan image, which ships
+# MSan-instrumented libc++ and libsqlite3 matching its clang version.
 #
 # Runner requirement: MSan disables ASLR via personality(ADDR_NO_RANDOMIZE),
 # which the default Docker seccomp profile denies. The runner must be
 # registered with security_opt = ["seccomp=unconfined"] or privileged = true.
 weekly-clang-msan:
+  needs:
+    - job: ci-image-arch
+      optional: true
   stage: build
-  image: archlinux
+  image: $NR_CI_REGISTRY_IMAGE/ci-arch-msan:$NR_CI_IMAGE_TAG
   rules:
     - if: $RELEASE == "weekly"
     - if: '$CI_PIPELINE_SOURCE == "web"'
@@ -177,14 +200,6 @@ weekly-clang-msan:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       when: manual
       allow_failure: true
-  before_script:
-    - pacman-key --init
-    - pacman -Sy
-    - pacman -S --noconfirm archlinux-keyring
-    - pacman -Su --noconfirm base-devel clang llvm ninja ccache git python curl eigen sqlite
-    - python3 -m venv ns3env
-    - source ./ns3env/bin/activate
-    - pip install cmake==$CMAKE_VERSION
   script:
     # Disable ASLR up front so MSan never has to re-exec to do it itself
     - if setarch $(uname -m) -R true 2>/dev/null; then
@@ -193,37 +208,8 @@ weekly-clang-msan:
         NO_ASLR="";
         echo "WARNING - this runner blocks personality(ADDR_NO_RANDOMIZE); MSan may abort with 'unable to disable ASLR'";
       fi
-    # Build an MSan-instrumented libc++ matching the installed clang
-    - LLVM_VERSION=$(clang --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
-    - if [ ! -e msan-libcxx/lib/libunwind.so ]; then
-        curl -sLO https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VERSION/llvm-project-$LLVM_VERSION.src.tar.xz &&
-        tar xf llvm-project-$LLVM_VERSION.src.tar.xz &&
-        cmake -G Ninja -S llvm-project-$LLVM_VERSION.src/runtimes -B llvm-msan-build
-          -DCMAKE_BUILD_TYPE=Release
-          -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
-          -DLLVM_ENABLE_RUNTIMES="libcxx;libcxxabi;libunwind"
-          -DLLVM_USE_SANITIZER=MemoryWithOrigins
-          -DCMAKE_INSTALL_PREFIX=${PWD}/msan-libcxx &&
-        ninja -C llvm-msan-build install-cxx install-cxxabi install-unwind &&
-        rm -rf llvm-project-$LLVM_VERSION.src llvm-project-$LLVM_VERSION.src.tar.xz llvm-msan-build;
-      fi
-    - MSAN_LIBCXX=${PWD}/msan-libcxx
-    # Build an MSan-instrumented libsqlite3. The system one is uninstrumented,
-    # so MSan cannot see its writes and reports every read back from its
-    # buffers (via SQLiteOutput) as uninitialized. MSan ignores suppression
-    # files, so the library has to be instrumented instead.
-    - if [ ! -e msan-sqlite/lib/libsqlite3.so ]; then
-        curl -sLO https://sqlite.org/2025/sqlite-amalgamation-$SQLITE_VERSION.zip &&
-        bsdtar xf sqlite-amalgamation-$SQLITE_VERSION.zip &&
-        mkdir -p msan-sqlite/lib msan-sqlite/include &&
-        clang -fsanitize=memory -fsanitize-memory-track-origins -fPIC -shared -O1 -g
-          sqlite-amalgamation-$SQLITE_VERSION/sqlite3.c
-          -o msan-sqlite/lib/libsqlite3.so -lpthread -ldl -lm &&
-        cp sqlite-amalgamation-$SQLITE_VERSION/sqlite3.h
-          sqlite-amalgamation-$SQLITE_VERSION/sqlite3ext.h msan-sqlite/include/ &&
-        rm -rf sqlite-amalgamation-$SQLITE_VERSION sqlite-amalgamation-$SQLITE_VERSION.zip;
-      fi
-    - MSAN_SQLITE=${PWD}/msan-sqlite
+    - MSAN_LIBCXX=/opt/msan-libcxx
+    - MSAN_SQLITE=/opt/msan-sqlite
     - git clone -b $NS3_RELEASE_VERSION --depth=1 $NS3_REPOSITORY_URL
     - mkdir -p $CCACHE_BASEDIR_VALUE
     - export CCACHE_BASEDIR=${PWD}
@@ -231,13 +217,16 @@ weekly-clang-msan:
     - ln -s ${PWD} ns-3-dev/contrib/nr
     - pushd ns-3-dev
     # The sanitizer flags are passed straight to CMake because the ns3 wrapper
-    # filters -fsanitize from the CXXFLAGS/LDFLAGS environment variables, and
-    # the clang stdlib workaround probes are pre-seeded because they link
-    # without the MSan runtime and would spuriously fail
+    # filters -fsanitize from the CXXFLAGS/LDFLAGS environment variables. The
+    # clang stdlib workaround probes link without the MSan runtime and would
+    # spuriously fail, so they are pre-seeded; CLANG_STDLIBCPP_WORKS=TRUE also
+    # keeps the workaround from adding -stdlib=libc++ to the compile flags,
+    # where it is unused (-nostdinc++ and -isystem select the MSan libc++
+    # headers) and clang warns about it on every file. Only the linker needs it.
     - CXX=clang++ ./ns3 configure -d default -GNinja --enable-examples --enable-tests --enable-asserts --filter-module-examples-and-tests="nr" --
-      -DCLANG_STDLIBCPP_WORKS=FALSE -DCLANG_LIBCPP_WORKS=TRUE
+      -DCLANG_STDLIBCPP_WORKS=TRUE -DCLANG_LIBCPP_WORKS=TRUE
       -DSQLite3_INCLUDE_DIR=$MSAN_SQLITE/include -DSQLite3_LIBRARY=$MSAN_SQLITE/lib/libsqlite3.so
-      -DCMAKE_CXX_FLAGS="-stdlib=libc++ -nostdinc++ -isystem $MSAN_LIBCXX/include/c++/v1 -fsanitize=memory -fsanitize-memory-track-origins"
+      -DCMAKE_CXX_FLAGS="-nostdinc++ -isystem $MSAN_LIBCXX/include/c++/v1 -fsanitize=memory -fsanitize-memory-track-origins"
       -DCMAKE_EXE_LINKER_FLAGS="-stdlib=libc++ -fsanitize=memory -L$MSAN_LIBCXX/lib -Wl,-rpath,$MSAN_LIBCXX/lib -Wl,-rpath,$MSAN_SQLITE/lib"
       -DCMAKE_SHARED_LINKER_FLAGS="-stdlib=libc++ -fsanitize=memory -L$MSAN_LIBCXX/lib -Wl,-rpath,$MSAN_LIBCXX/lib -Wl,-rpath,$MSAN_SQLITE/lib"
     - ./ns3 build
@@ -251,11 +240,8 @@ weekly-clang-msan:
     key: "msan-$CI_JOB_NAME"
     paths:
       - $CCACHE_BASEDIR_VALUE/
-      - msan-libcxx/
-      - msan-sqlite/
   variables:
     CCACHE_BASEDIR_VALUE: ns-3-ccache-storage
-    SQLITE_VERSION: "3500400"
   timeout: 9h
   interruptible: true
   tags:
@@ -271,8 +257,11 @@ weekly-clang-msan:
 # ld.so with debug symbols only over networked debuginfod, which makes valgrind
 # refuse to start.
 weekly-gcc-valgrind:
+  needs:
+    - job: ci-image-ubuntu-24.04
+      optional: true
   stage: build
-  image: ubuntu:24.04
+  image: $NR_CI_REGISTRY_IMAGE/ci-ubuntu-24.04:$NR_CI_IMAGE_TAG
   rules:
     - if: $RELEASE == "weekly"
     - if: '$CI_PIPELINE_SOURCE == "web"'
@@ -280,17 +269,6 @@ weekly-gcc-valgrind:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       when: manual
       allow_failure: true
-  before_script:
-    - apt-get update
-    - DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends --yes
-      ca-certificates
-      g++ ninja-build build-essential
-      git ccache valgrind
-      libeigen3-dev
-      python3 python3-dev python3-pip python3-venv
-    - python3 -m venv ns3env
-    - source ./ns3env/bin/activate
-    - pip install cmake==$CMAKE_VERSION
   script:
     - git clone -b $NS3_RELEASE_VERSION --depth=1 $NS3_REPOSITORY_URL
     - mkdir -p $CCACHE_BASEDIR_VALUE
@@ -421,33 +399,10 @@ weekly-ai-schedulers:
 
 documentation:
   stage: documentation
-  before_script:
-    - apt-get update
-    - DEBIAN_FRONTEND=noninteractive apt-get install -y tzdata
-    - apt-get install -y ccache g++ doxygen graphviz make imagemagick dia
-      texlive texlive-font-utils latexmk texlive texlive-science texlive-formats-extra texlive-base
-      fonts-freefont-otf fonts-freefont-ttf git libeigen3-dev libsqlite3-dev dvipng
-      python3 python3-dev python3-pip python3-venv python3-sphinx python3-sphinx-rtd-theme python3-jinja2 python3-pygments
-    - python3 -m venv ns3env
-    - source ./ns3env/bin/activate
-    # seqdiag renders the .seqdiag figures. Its stock blockdiag backend (3.0.0)
-    # is unmaintained and breaks on Pillow >= 10 (getsize()/ANTIALIAS were
-    # removed), so install the maintained yuzutech/blockdiag fork instead: it
-    # works with the current Pillow wheel, so no Pillow pin or from-source build
-    # is needed. setuptools < 81 is kept only so the stock seqdiag 3.0.0 sdist
-    # still installs; reportlab is the seqdiag PDF backend; cmake comes from pip.
-    - pip install seqdiag==3.0.0 "git+https://github.com/yuzutech/blockdiag.git@v3.4.3" reportlab "setuptools<81" cmake==$CMAKE_VERSION
-    # blockdiag only autodetects Japanese fonts, so the reportlab PDF backend
-    # needs a font pointed at explicitly (fonts-freefont-ttf installed above).
-    - printf '[seqdiag]\nfontpath = /usr/share/fonts/truetype/freefont/FreeSans.ttf\n' > "$HOME/.blockdiagrc"
-    # Relax ImageMagick's policy so the EPS/PDF coders work, independent of the
-    # installed major version (the policy path is ImageMagick-6 or -7).
-    - for policy in /etc/ImageMagick-*/policy.xml ; do
-      [ -f "$policy" ] || continue ;
-      sed -i "s/EPS,PDF,//g" "$policy" ;
-      sed -i "s/none/read\ |\ write/g" "$policy" ;
-      done
-  image: ubuntu:24.04
+  needs:
+    - job: ci-image-docs
+      optional: true
+  image: $NR_CI_REGISTRY_IMAGE/ci-docs:$NR_CI_IMAGE_TAG
   script:
     # Setup ccache
     - mkdir -p $CCACHE_BASEDIR_VALUE
@@ -518,3 +473,4 @@ include:
   - '.gitlab-ci-code-linting.yml'
   - '.gitlab-ci-mac.yml'
   - '.gitlab-ci-lori.yml'
+  - '.gitlab-ci-images.yml'

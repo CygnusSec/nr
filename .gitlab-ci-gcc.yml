@@ -12,12 +12,20 @@
 # under debug, default, and release, on Linux.
 
 .weekly-build-gcc-base:
+  needs:
+    - job: ci-image-ubuntu-24.04
+      optional: true
   extends: .base-build
   rules:
     - if: $RELEASE == "weekly"
     - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
       when: manual
       allow_failure: true
+  image: $NR_CI_REGISTRY_IMAGE/ci-ubuntu-24.04:$NR_CI_IMAGE_TAG
+
+.weekly-build-gcc-ubuntu-22.04:
+  extends: .weekly-build-gcc-base
+  image: ubuntu:22.04
   before_script:
     - apt update
     - apt upgrade --yes
@@ -41,24 +49,21 @@
 
 # GCC 11
 weekly-build-gcc-11-debug:
-  extends: .weekly-build-gcc-base
-  image: ubuntu:22.04
+  extends: .weekly-build-gcc-ubuntu-22.04
   variables:
     MODE: debug
     COMPILER: g++-11
     LIBGSL: libgsl27
 
 weekly-build-gcc-11-default:
-  extends: .weekly-build-gcc-base
-  image: ubuntu:22.04
+  extends: .weekly-build-gcc-ubuntu-22.04
   variables:
     MODE: default
     COMPILER: g++-11
     LIBGSL: libgsl27
 
 weekly-build-gcc-11-release:
-  extends: .weekly-build-gcc-base
-  image: ubuntu:22.04
+  extends: .weekly-build-gcc-ubuntu-22.04
   variables:
     MODE: release
     COMPILER: g++-11
@@ -66,24 +71,21 @@ weekly-build-gcc-11-release:
 
 # GCC 12
 weekly-build-gcc-12-debug:
-  extends: .weekly-build-gcc-base
-  image: ubuntu:22.04
+  extends: .weekly-build-gcc-ubuntu-22.04
   variables:
     MODE: debug
     COMPILER: g++-12
     LIBGSL: libgsl27
 
 weekly-build-gcc-12-default:
-  extends: .weekly-build-gcc-base
-  image: ubuntu:22.04
+  extends: .weekly-build-gcc-ubuntu-22.04
   variables:
     MODE: default
     COMPILER: g++-12
     LIBGSL: libgsl27
 
 weekly-build-gcc-12-release:
-  extends: .weekly-build-gcc-base
-  image: ubuntu:22.04
+  extends: .weekly-build-gcc-ubuntu-22.04
   variables:
     MODE: release
     COMPILER: g++-12
@@ -92,31 +94,24 @@ weekly-build-gcc-12-release:
 # GCC 13
 weekly-build-gcc-13-debug:
   extends: .weekly-build-gcc-base
-  image: ubuntu:24.04
   variables:
     MODE: debug
     COMPILER: g++-13
-    LIBGSL: libgsl27
 
 weekly-build-gcc-13-default:
   extends: .weekly-build-gcc-base
-  image: ubuntu:24.04
   variables:
     MODE: default
     COMPILER: g++-13
-    LIBGSL: libgsl27
 
 weekly-build-gcc-13-release:
   extends: .weekly-build-gcc-base
-  image: ubuntu:24.04
   variables:
     MODE: release
     COMPILER: g++-13
-    LIBGSL: libgsl27
 
 weekly-build-gcc-13-release-sanitizers:
   extends: .weekly-build-gcc-base
-  image: ubuntu:24.04
   variables:
     MODE: release
     COMPILER: g++-13
@@ -126,7 +121,6 @@ weekly-build-gcc-13-release-sanitizers:
 
 weekly-build-gcc-13-release-noeigen:
   extends: .weekly-build-gcc-base
-  image: ubuntu:24.04
   variables:
     MODE: release
     COMPILER: g++-13
