@@ -645,6 +645,25 @@ NrMacSchedulerNs3::DoCschedUeConfigReq(
     }
 }
 
+uint32_t
+NrMacSchedulerNs3::GetMinUsefulTbs(const UePtr& ue, bool isDl)
+{
+    if (!isDl)
+    {
+        return 12;
+    }
+    uint32_t minTbs = 10;
+    for (const auto& [lcgId, lcg] : NrMacSchedulerUeInfo::GetDlLCG(ue))
+    {
+        if (lcg->Contains(0))
+        {
+            // RLC TM adds no header, unlike the estimate of GetTotalSizeOfLCPlusOverheads()
+            minTbs = std::max(minTbs, lcg->GetTotalSizeOfLC(0) + MAC_SUBHEADER_SIZE);
+        }
+    }
+    return minTbs;
+}
+
 /**
  * @brief Release an UE
  * @param params params of the UE to release

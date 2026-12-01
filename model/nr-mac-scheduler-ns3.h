@@ -634,6 +634,21 @@ class NR_EXPORT NrMacSchedulerNs3 : public NrMacScheduler
     virtual uint8_t GetTpc() const = 0;
 
     /**
+     * @brief Get the smallest TBS that makes an allocation to a UE useful
+     *
+     * This is the minimum TBS for which a DCI is created (10 bytes in DL, 12
+     * bytes in UL, as enforced by CreateDlDci and CreateUlDci). In DL, if the
+     * UE has SRB0 data pending, it is raised to fit the whole SRB0 data: SRB0
+     * uses RLC TM, which cannot segment, so a smaller TB carries nothing.
+     * The schedulers use it to concentrate resources on starved UEs.
+     *
+     * @param ue the UE
+     * @param isDl true for DL, false for UL
+     * @return the smallest useful TBS in bytes
+     */
+    static uint32_t GetMinUsefulTbs(const UePtr& ue, bool isDl);
+
+    /**
      * @brief Giving the input, append to slotAlloc the allocations for the DL HARQ retransmissions
      * @param startingPoint starting point of the first retransmission.
      * It should be set to the next available starting point
