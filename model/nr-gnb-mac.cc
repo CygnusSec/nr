@@ -258,6 +258,8 @@ class NrMacMemberMacSchedSapUser : public NrMacSchedSapUser
     uint16_t GetCellId() const override;
     uint32_t GetSymbolsPerSlot() const override;
     Time GetSlotPeriod() const override;
+    std::vector<LteNrTddSlotType> GetTddPattern() const override;
+    Time GetRachRequestLifetime() const override;
     void BuildRarList(SlotAllocInfo& slotAllocInfo) override;
 
   private:
@@ -318,6 +320,24 @@ Time
 NrMacMemberMacSchedSapUser::GetSlotPeriod() const
 {
     return m_mac->m_phySapProvider->GetSlotPeriod();
+}
+
+std::vector<LteNrTddSlotType>
+NrMacMemberMacSchedSapUser::GetTddPattern() const
+{
+    return m_mac->m_phySapProvider->GetTddPattern();
+}
+
+Time
+NrMacMemberMacSchedSapUser::GetRachRequestLifetime() const
+{
+    // The UE stops waiting for the RAR (6 + raResponseWindowSize) slots after
+    // sending the preamble (NrUeMac::SendRaPreamble). A RAR decided now is sent
+    // L1L2CtrlLatency slots later; allow two slots for the preamble to reach the
+    // MAC and one for the RAR to reach the UE.
+    const int64_t latency = m_mac->m_phySapProvider->GetL1L2CtrlLatency();
+    const int64_t slots = std::max<int64_t>(3 + m_mac->m_raResponseWindowSize - latency, 0);
+    return m_mac->m_phySapProvider->GetSlotPeriod() * slots;
 }
 
 void
@@ -728,7 +748,7 @@ NrGnbMac::ProcessRaPreambles(const SfnSf& sfnSf)
                         << static_cast<uint16_t>(it->first) << " in slot " << sfnSf);
             nr::RachListElement_s rachLe;
             rachLe.m_rnti = rnti;
-            rachLe.m_estimatedSize = 144; // to be confirmed
+            rachLe.m_estimatedSize = nr::RachListElement_s::MSG3_ESTIMATED_SIZE_BITS;
             rachInfoReqParams.m_rachList.push_back(rachLe);
             m_rapIdRntiMap.insert(std::pair<uint16_t, uint32_t>(rnti, it->first));
         }
@@ -1174,6 +1194,8 @@ NrGnbMac::DoBuildRarList(SlotAllocInfo& slotAllocInfo)
                                    << rarElement.ulMsg3Dci->m_rnti << " RA preamble ID "
                                    << itRaPreambleId->second << " at:" << Simulator::Now());
             rarElement.raPreambleId = itRaPreambleId->second; //!< set RA preamble ID
+            // The scheduler may defer other Msg3 grants to a later slot, so keep their entries
+            m_rapIdRntiMap.erase(itRaPreambleId);
             // K2 will be set by phy
             slotAllocInfo.m_buildRarList.push_back(rarElement);
         }
@@ -1181,7 +1203,6 @@ NrGnbMac::DoBuildRarList(SlotAllocInfo& slotAllocInfo)
 
     if (!slotAllocInfo.m_buildRarList.empty())
     {
-        m_rapIdRntiMap.clear(); // reset RA preamble to RNTI MAP
         NS_LOG_DEBUG("Sending RAR message to UE.");
     }
     else
@@ -1500,6 +1521,7 @@ NrGnbMac::DoRemoveUe(uint16_t rnti)
     m_macCschedSapProvider->CschedUeReleaseReq(params);
     m_miDlHarqProcessesPackets.erase(rnti);
     m_rlcAttached.erase(rnti);
+    m_rapIdRntiMap.erase(rnti);
     std::erase(m_srRntiList, rnti);
     std::erase_if(m_ulCeReceived,
                   [rnti](auto& macCeElement) { return macCeElement.m_rnti == rnti; });

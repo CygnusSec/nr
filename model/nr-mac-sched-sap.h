@@ -261,6 +261,29 @@ class NR_EXPORT NrMacSchedSapUser
     virtual Time GetSlotPeriod() const = 0;
 
     /**
+     * @brief Get the TDD pattern
+     * @return the TDD pattern of the PHY, or an empty vector if not known
+     */
+    virtual std::vector<LteNrTddSlotType> GetTddPattern() const
+    {
+        return {};
+    }
+
+    /**
+     * @brief Get the lifetime of a RACH request at the scheduler
+     *
+     * A RACH request older than this, when the scheduler considers it, can no
+     * longer have its RAR delivered within the RAR window of the UE, which has
+     * by then sent a new preamble.
+     *
+     * @return the lifetime of a RACH request, or Time::Max() if not known
+     */
+    virtual Time GetRachRequestLifetime() const
+    {
+        return Time::Max();
+    }
+
+    /**
      * @brief Build RAR list from allocations and assign preamble IDs
      * @param slotAllocInfo Allocations
      */

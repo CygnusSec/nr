@@ -132,6 +132,24 @@ class NR_EXPORT NrPhySapProvider
     virtual Time GetSlotPeriod() const = 0;
 
     /**
+     * @brief Retrieve the TDD pattern
+     * @return the TDD pattern of the PHY, or an empty vector if not known
+     */
+    virtual std::vector<LteNrTddSlotType> GetTddPattern() const
+    {
+        return {};
+    }
+
+    /**
+     * @brief Retrieve the L1L2 control latency
+     * @return the L1L2 control latency, in slots
+     */
+    virtual uint32_t GetL1L2CtrlLatency() const
+    {
+        return 0;
+    }
+
+    /**
      * @brief Retrieve the number of resource blocks
      * @return Get the number of resource blocks configured
      */

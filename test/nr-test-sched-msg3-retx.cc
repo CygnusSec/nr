@@ -35,6 +35,8 @@
  *  - With Msg3MaxRetx == 0, a msg3 NACK yields no retransmission and does not
  *    crash (legacy behaviour).
  *  - A msg3 ACK (decoded) does not yield a retransmission.
+ *  - A RACH request whose initial msg3 grant does not fit in the current slot is
+ *    deferred to the next UL slot instead of being dropped.
  */
 namespace ns3
 {
@@ -418,6 +420,106 @@ NrTestSchedMsg3Ack::DoRun()
 
 /**
  * @ingroup test
+ * @brief Test case that a msg3 grant that does not fit in a slot is deferred.
+ *
+ * Two RACH requests are queued, each needing 7 of the 13 UL data symbols of a
+ * UL slot, so only the first one fits. The second one must be granted in the
+ * next UL slot.
+ */
+class NrTestSchedMsg3Defer : public TestCase
+{
+  public:
+    NrTestSchedMsg3Defer()
+        : TestCase("msg3 grant that does not fit is deferred to the next UL slot")
+    {
+    }
+
+  protected:
+    void DoRun() override;
+
+  private:
+    /**
+     * @brief Record the RNTIs of the initial msg3 grants of a scheduling decision.
+     * @param params The scheduling decision.
+     */
+    void OnSchedConfigInd(const NrMacSchedSapUser::SchedConfigIndParameters& params);
+
+    std::vector<uint16_t> m_msg3Rntis{}; //!< RNTIs of the msg3 grants of the last slot
+};
+
+void
+NrTestSchedMsg3Defer::OnSchedConfigInd(const NrMacSchedSapUser::SchedConfigIndParameters& params)
+{
+    m_msg3Rntis.clear();
+    for (const auto& alloc : params.m_slotAllocInfo.m_varTtiAllocInfo)
+    {
+        if (alloc.m_dci->m_type == DciInfoElementTdma::MSG3)
+        {
+            m_msg3Rntis.push_back(alloc.m_dci->m_rnti);
+        }
+    }
+}
+
+void
+NrTestSchedMsg3Defer::DoRun()
+{
+    const uint16_t numRbg = 10;
+    auto cellConfig = NrMacCschedSapProvider::CschedCellConfigReqParameters();
+    cellConfig.m_dlBandwidth = numRbg;
+    cellConfig.m_ulBandwidth = numRbg;
+
+    auto* schedSapUser =
+        new TestSchedSapUserMsg3([this](const auto& params) { OnSchedConfigInd(params); });
+    auto* cschedSapUser = new TestCschedSapUserMsg3();
+
+    auto ulAmc = CreateObject<NrAmc>();
+    auto sched = CreateObject<NrMacSchedulerTdmaRR>();
+    sched->InstallDlAmc(CreateObject<NrAmc>());
+    sched->InstallUlAmc(ulAmc);
+    sched->SetMacSchedSapUser(schedSapUser);
+    sched->SetMacCschedSapUser(cschedSapUser);
+    sched->DoCschedCellConfigReq(cellConfig);
+    sched->SetDlCtrlSyms(1);
+    sched->SetUlCtrlSyms(1);
+
+    const uint8_t rachMcs = 0;
+    sched->SetAttribute("RachUlGrantMcs", UintegerValue(rachMcs));
+    // Largest size that 7 symbols over all RBGs (1 RB per RBG) can carry
+    const uint32_t numSym = 7;
+    const auto estimatedSize =
+        static_cast<uint16_t>(ulAmc->CalculateTbSize(rachMcs, 1, numRbg * numSym) * 8);
+
+    NrMacSchedSapProvider::SchedDlRachInfoReqParameters rachParams;
+    for (uint16_t rnti : {101, 102})
+    {
+        nr::RachListElement_s rach;
+        rach.m_rnti = rnti;
+        rach.m_estimatedSize = estimatedSize;
+        rachParams.m_rachList.push_back(rach);
+    }
+    sched->DoSchedDlRachInfoReq(rachParams);
+
+    SfnSf sfn(0, 0, 0, 0);
+    NrMacSchedSapProvider::SchedUlTriggerReqParameters trig;
+    trig.m_snfSf = sfn;
+    trig.m_slotType = LteNrTddSlotType::UL;
+    sched->DoSchedUlTriggerReq(trig);
+    NS_TEST_ASSERT_MSG_EQ(m_msg3Rntis.size(), 1, "Only one msg3 grant fits in the first slot");
+    NS_TEST_ASSERT_MSG_EQ(m_msg3Rntis.front(), 101, "The first request is granted first");
+
+    sfn.Add(1);
+    trig.m_snfSf = sfn;
+    sched->DoSchedUlTriggerReq(trig);
+    NS_TEST_ASSERT_MSG_EQ(m_msg3Rntis.size(), 1, "The deferred msg3 grant is issued");
+    NS_TEST_ASSERT_MSG_EQ(m_msg3Rntis.front(), 102, "The second request is granted next");
+
+    delete schedSapUser;
+    delete cschedSapUser;
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup test
  * @brief msg3 HARQ retransmission test suite.
  */
 class NrTestSchedMsg3RetxSuite : public TestSuite
@@ -435,6 +537,7 @@ class NrTestSchedMsg3RetxSuite : public TestSuite
         AddTestCase(new NrTestSchedMsg3Retx(4, "Msg3MaxRetx=4 issues four retransmissions"),
                     Duration::QUICK);
         AddTestCase(new NrTestSchedMsg3Ack(), Duration::QUICK);
+        AddTestCase(new NrTestSchedMsg3Defer(), Duration::QUICK);
     }
 };
 

@@ -817,6 +817,14 @@ struct NR_EXPORT LogicalChannelConfigListElement_s
  */
 struct NR_EXPORT RachListElement_s
 {
+    /**
+     * Estimated Msg3 size in bits, used to size the Msg3 UL grant sent in the RAR.
+     * The value is inherited from the LTE model and matches the b144 value of
+     * ra-Msg3SizeGroupA (TS 38.331); it is not derived from the size of the
+     * serialized RRC Connection Request.
+     */
+    static constexpr uint16_t MSG3_ESTIMATED_SIZE_BITS = 144;
+
     uint16_t m_rnti{UINT16_MAX};          ///< RNTI
     uint16_t m_estimatedSize{UINT16_MAX}; ///< estimated size
 };

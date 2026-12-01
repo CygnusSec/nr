@@ -276,7 +276,10 @@ NrMacSchedulerNs3::DoSchedDlRachInfoReq(
 {
     NS_LOG_FUNCTION(this);
 
-    m_rachList = params.m_rachList;
+    for (const auto& rach : params.m_rachList)
+    {
+        m_rachList.push_back({rach, Simulator::Now()});
+    }
 }
 
 void
@@ -683,6 +686,8 @@ NrMacSchedulerNs3::DoCschedUeReleaseReq(
     m_schedulerSrs->RemoveUe(itUe->second->m_srsOffset);
     m_ueMap.erase(itUe);
     std::erase(m_srList, params.m_rnti);
+    std::erase_if(m_rachList,
+                  [rnti = params.m_rnti](const auto& r) { return r.m_rach.m_rnti == rnti; });
 
     // Drop any msg3 retransmission state still keyed to this RNTI. Without
     // this, an entry from a TC-RNTI that never completed random access
@@ -2958,6 +2963,30 @@ NrMacSchedulerNs3::FitMsg3Grant(uint16_t estimatedSizeBits,
 }
 
 uint8_t
+NrMacSchedulerNs3::GetMaxMsg3Symbols() const
+{
+    const auto symPerSlot = static_cast<uint8_t>(m_macSchedSapUser->GetSymbolsPerSlot());
+    const auto pattern = m_macSchedSapUser->GetTddPattern();
+    if (pattern.empty())
+    {
+        return symPerSlot - m_ulCtrlSymbols;
+    }
+    uint8_t maxSym = 0;
+    for (const auto type : pattern)
+    {
+        if (type == LteNrTddSlotType::UL)
+        {
+            maxSym = std::max<uint8_t>(maxSym, symPerSlot - m_ulCtrlSymbols);
+        }
+        else if (type == LteNrTddSlotType::F)
+        {
+            maxSym = std::max<uint8_t>(maxSym, symPerSlot - m_ulCtrlSymbols - m_dlCtrlSymbols);
+        }
+    }
+    return maxSym;
+}
+
+uint8_t
 NrMacSchedulerNs3::DoScheduleUlMsg3(PointInFTPlane* sPoint,
                                     uint8_t symAvail,
                                     SlotAllocInfo* slotAlloc)
@@ -2969,14 +2998,43 @@ NrMacSchedulerNs3::DoScheduleUlMsg3(PointInFTPlane* sPoint,
     auto rbgBitmask = GetUlBitmask();
     uint16_t usableRbgs = std::count(rbgBitmask.begin(), rbgBitmask.end(), true);
 
-    for (const auto& rachReq : m_rachList)
+    // Requests deferred past the RAR window of their UE would be answered with a
+    // RAR that no UE waits for (or that a UE reusing the preamble ID would take)
+    const Time lifetime = m_macSchedSapUser->GetRachRequestLifetime();
+    std::erase_if(m_rachList, [&](const RachRequest& r) {
+        if (Simulator::Now() - r.m_rxTime > lifetime)
+        {
+            NS_LOG_INFO("Dropping the RACH request of RNTI "
+                        << r.m_rach.m_rnti << " received at " << r.m_rxTime.As(Time::MS)
+                        << ": its RAR can no longer reach the UE within the RAR window");
+            return true;
+        }
+        return false;
+    });
+
+    auto rachIt = m_rachList.begin();
+    for (; rachIt != m_rachList.end(); ++rachIt)
     {
+        const auto& rachReq = rachIt->m_rach;
         const auto [allocSymbols, tbSizeBits] =
             FitMsg3Grant(rachReq.m_estimatedSize, symAvail, usableRbgs);
 
         if (tbSizeBits < rachReq.m_estimatedSize)
         {
-            // no more allocation space: finish allocation
+            const uint8_t maxSym = GetMaxMsg3Symbols();
+            NS_ABORT_MSG_IF(
+                FitMsg3Grant(rachReq.m_estimatedSize, maxSym, usableRbgs).second <
+                    rachReq.m_estimatedSize,
+                "A Msg3 grant of "
+                    << rachReq.m_estimatedSize << " bits at RachUlGrantMcs " << +m_rachUlGrantMcs
+                    << " does not fit in " << +maxSym << " UL symbols over " << usableRbgs
+                    << " RBGs, the most of any F or UL slot of the TDD pattern: no UE can "
+                       "complete random access. Increase the bandwidth or RachUlGrantMcs, or "
+                       "reduce the DL/UL CTRL symbols.");
+            NS_LOG_INFO("Not enough UL symbols in slot "
+                        << slotAlloc->m_sfnSf << " for the Msg3 grant of RNTI " << rachReq.m_rnti
+                        << "; deferring " << std::distance(rachIt, m_rachList.end())
+                        << " RACH request(s) to the next UL slot");
             break;
         }
 
@@ -3035,7 +3093,7 @@ NrMacSchedulerNs3::DoScheduleUlMsg3(PointInFTPlane* sPoint,
         }
     }
 
-    m_rachList.clear();
+    m_rachList.erase(m_rachList.begin(), rachIt);
     return (symAvailBeforeRach - symAvail);
 }
 

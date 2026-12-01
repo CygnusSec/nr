@@ -331,7 +331,7 @@ class NR_EXPORT NrGnbMac : public Object
      * PHY through RAR control message
      * @param rarList list of messages that come from scheduler
      *
-     * Clears m_rapIdRntiMap.
+     * Removes from m_rapIdRntiMap the entries of the RNTIs that received a RAR.
      */
     void DoBuildRarList(SlotAllocInfo& slotAllocInfo);
 
@@ -413,7 +413,7 @@ class NR_EXPORT NrGnbMac : public Object
 
     std::list<uint16_t> m_srRntiList; //!< List of RNTI that requested a SR
 
-    std::unordered_map<uint8_t, uint32_t> m_rapIdRntiMap; //!< RAPID RNTI map
+    std::unordered_map<uint16_t, uint32_t> m_rapIdRntiMap; //!< RNTI to RA preamble ID map
 
     TracedCallback<uint8_t, uint16_t> m_srCallback; //!< Callback invoked when a UE requested a SR
 

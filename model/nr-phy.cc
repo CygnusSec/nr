@@ -59,6 +59,10 @@ class NrMemberPhySapProvider : public NrPhySapProvider
 
     Time GetSlotPeriod() const override;
 
+    std::vector<LteNrTddSlotType> GetTddPattern() const override;
+
+    uint32_t GetL1L2CtrlLatency() const override;
+
     uint32_t GetRbNum() const override;
 
     void RegisterToGnb(uint16_t cellId) override;
@@ -142,6 +146,18 @@ Time
 NrMemberPhySapProvider::GetSlotPeriod() const
 {
     return m_phy->GetSlotPeriod();
+}
+
+std::vector<LteNrTddSlotType>
+NrMemberPhySapProvider::GetTddPattern() const
+{
+    return m_phy->GetTddPattern();
+}
+
+uint32_t
+NrMemberPhySapProvider::GetL1L2CtrlLatency() const
+{
+    return m_phy->GetL1L2CtrlLatency();
 }
 
 uint32_t
@@ -349,6 +365,12 @@ NrPhy::GetSlotPeriod() const
 {
     NS_ABORT_IF(m_slotPeriod.IsNegative());
     return m_slotPeriod;
+}
+
+const std::vector<LteNrTddSlotType>&
+NrPhy::GetTddPattern() const
+{
+    return m_tddPattern;
 }
 
 void
