@@ -13,14 +13,12 @@
 
 .weekly-build-gcc-base:
   needs:
+    - job: weekly-jobs
     - job: ci-image-ubuntu-24.04
       optional: true
   extends: .base-build
   rules:
-    - if: $RELEASE == "weekly"
-    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
-      when: manual
-      allow_failure: true
+    - !reference [.weekly-job-rules, rules]
   image: $NR_CI_REGISTRY_IMAGE/ci-ubuntu-24.04:$NR_CI_IMAGE_TAG
 
 .weekly-build-gcc-ubuntu-22.04:
@@ -128,6 +126,8 @@ weekly-build-gcc-13-release-noeigen:
 
 # GCC rolling
 .weekly-build-gcc-ubuntu-rolling:
+  needs:
+    - job: weekly-jobs
   image: ubuntu:rolling
   extends: .base-build
   tags: ["$TAG"]
@@ -135,10 +135,7 @@ weekly-build-gcc-13-release-noeigen:
     matrix:
       - TAG: ["CTTC", "arm64"]
   rules:
-    - if: $RELEASE == "weekly"
-    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
-      when: manual
-      allow_failure: true
+    - !reference [.weekly-job-rules, rules]
   before_script:
     - apt --quiet update
     - apt --quiet upgrade --yes
@@ -174,14 +171,14 @@ weekly-build-gcc-rolling-release:
     MODE: release
 
 weekly-regression-testing:
+  needs:
+    - job: weekly-jobs
   image: ubuntu:rolling
   extends: .base-build
   tags:
     - CTTC
   rules:
-    - if: $RELEASE == "weekly"
-    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
-      when: manual
+    - !reference [.weekly-job-rules, rules]
   variables:
     MODE: release
     COMPILER: g++

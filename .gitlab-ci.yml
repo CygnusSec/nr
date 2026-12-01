@@ -53,6 +53,85 @@ variables:
   NR_CI_REGISTRY_IMAGE: $NR_CI_UPSTREAM_REGISTRY_IMAGE
   NR_CI_IMAGE_TAG: latest
 
+###################### PIPELINE CONTROL ########################################
+
+# Single control points for the per-commit, daily and weekly build jobs.
+# Each control job starts automatically when its jobs are due (scheduled
+# pipelines for daily and weekly, web or source changes for per-commit)
+# and is a manual job otherwise:
+# starting it starts every job of its group, which waits for it through
+# "needs". Each group's job rules mirror its control job rules without
+# "when: manual", so that a job exists exactly when its control job does.
+.pipeline-control:
+  stage: images
+  image: alpine:latest
+  variables:
+    GIT_STRATEGY: none
+  needs: []
+  interruptible: true
+
+per-commit-jobs:
+  extends: .pipeline-control
+  rules:
+    - if: '$RELEASE == "weekly" || $RELEASE == "daily"'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+    - changes:
+        - "**/*.cc"
+        - "**/*.h"
+        - "**/CMakeLists.txt"
+        - "**/*.cmake"
+    - when: manual
+      allow_failure: true
+  script:
+    - echo "Starting per-commit jobs"
+
+.per-commit-job-rules:
+  rules:
+    - if: '$RELEASE == "weekly" || $RELEASE == "daily"'
+      when: never
+    - when: on_success
+
+daily-jobs:
+  extends: .pipeline-control
+  rules:
+    - if: $RELEASE == "daily"
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $CI_PIPELINE_SOURCE == "web"'
+      when: manual
+      allow_failure: true
+  script:
+    - echo "Starting daily jobs"
+
+.daily-job-rules:
+  rules:
+    - if: $RELEASE == "daily"
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $CI_PIPELINE_SOURCE == "web"'
+      allow_failure: true
+
+weekly-jobs:
+  extends: .pipeline-control
+  rules:
+    - if: $RELEASE == "weekly"
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $CI_PIPELINE_SOURCE == "web"'
+      when: manual
+      allow_failure: true
+  script:
+    - echo "Starting weekly jobs"
+
+.weekly-job-rules:
+  rules:
+    - if: $RELEASE == "weekly"
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $CI_PIPELINE_SOURCE == "web"'
+      allow_failure: true
+
+# Jobs that run in both the daily and the weekly scheduled pipelines; outside
+# of them they wait for daily-jobs (optional need: absent in weekly pipelines)
+.daily-and-weekly-job-rules:
+  rules:
+    - if: '$RELEASE == "weekly" || $RELEASE == "daily"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" || $CI_PIPELINE_SOURCE == "web"'
+      allow_failure: true
+
 ###################### BUILD STAGE #############################################
 
 # Defines the steps to run the tests
@@ -104,22 +183,12 @@ variables:
 # Defines the per-commit jobs. They are executed for any branch
 .base-per-commit-compile:
   needs:
+    - job: per-commit-jobs
     - job: ci-image-arch
       optional: true
   extends: .base-build
   rules:
-    # Skip per-commit builds on scheduled release pipelines; the dedicated
-    # weekly/daily jobs cover those configurations.
-    - if: '$RELEASE == "weekly" || $RELEASE == "daily"'
-      when: never
-    # Always build when a pipeline is started manually from the web UI.
-    - if: '$CI_PIPELINE_SOURCE == "web"'
-    # Otherwise only build when C++ or CMake sources change.
-    - changes:
-        - "**/*.cc"
-        - "**/*.h"
-        - "**/CMakeLists.txt"
-        - "**/*.cmake"
+    - !reference [.per-commit-job-rules, rules]
   image: $NR_CI_REGISTRY_IMAGE/ci-arch:$NR_CI_IMAGE_TAG
 
 per-commit-clang-debug:
@@ -168,10 +237,17 @@ per-commit-gcc-release-sanitizers:
   rules:
     - if: '$RELEASE == "weekly" || $RELEASE == "daily"'
       when: never
+    # Sanitizers only need to re-run on C++ source changes, not CMake changes;
+    # otherwise they run whenever per-commit-jobs is started.
     - if: '$CI_PIPELINE_SOURCE == "web"'
     - changes:
         - "**/*.cc"
         - "**/*.h"
+    - changes:
+        - "**/CMakeLists.txt"
+        - "**/*.cmake"
+      when: never
+    - when: on_success
   variables:
     MODE: release
     COMPILER: g++
@@ -189,17 +265,13 @@ per-commit-gcc-release-sanitizers:
 # registered with security_opt = ["seccomp=unconfined"] or privileged = true.
 weekly-clang-msan:
   needs:
+    - job: weekly-jobs
     - job: ci-image-arch
       optional: true
   stage: build
   image: $NR_CI_REGISTRY_IMAGE/ci-arch-msan:$NR_CI_IMAGE_TAG
   rules:
-    - if: $RELEASE == "weekly"
-    - if: '$CI_PIPELINE_SOURCE == "web"'
-      allow_failure: true
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      when: manual
-      allow_failure: true
+    - !reference [.weekly-job-rules, rules]
   script:
     # Disable ASLR up front so MSan never has to re-exec to do it itself
     - if setarch $(uname -m) -R true 2>/dev/null; then
@@ -258,17 +330,13 @@ weekly-clang-msan:
 # refuse to start.
 weekly-gcc-valgrind:
   needs:
+    - job: weekly-jobs
     - job: ci-image-ubuntu-24.04
       optional: true
   stage: build
   image: $NR_CI_REGISTRY_IMAGE/ci-ubuntu-24.04:$NR_CI_IMAGE_TAG
   rules:
-    - if: $RELEASE == "weekly"
-    - if: '$CI_PIPELINE_SOURCE == "web"'
-      allow_failure: true
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      when: manual
-      allow_failure: true
+    - !reference [.weekly-job-rules, rules]
   script:
     - git clone -b $NS3_RELEASE_VERSION --depth=1 $NS3_REPOSITORY_URL
     - mkdir -p $CCACHE_BASEDIR_VALUE
@@ -294,15 +362,12 @@ weekly-gcc-valgrind:
     - CTTC
 
 weekly-sionna:
+  needs:
+    - job: weekly-jobs
   stage: build
   image: ubuntu:24.04
   rules:
-    - if: $RELEASE == "weekly"
-    - if: '$CI_PIPELINE_SOURCE == "web"'
-      allow_failure: true
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      when: manual
-      allow_failure: true
+    - !reference [.weekly-job-rules, rules]
   before_script:
     - apt update
     - apt upgrade --yes
@@ -330,15 +395,13 @@ weekly-sionna:
 # Builds nr with ns3-gym and runs every RL agent in
 # examples/gsoc-nr-rl-based-sched against the AI scheduler.
 weekly-ai-schedulers:
+  needs:
+    - job: daily-jobs
+      optional: true
   stage: build
   image: ubuntu:24.04
   rules:
-    - if: '$RELEASE == "weekly" || $RELEASE == "daily"'
-    - if: '$CI_PIPELINE_SOURCE == "web"'
-      allow_failure: true
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      when: manual
-      allow_failure: true
+    - !reference [.daily-and-weekly-job-rules, rules]
   before_script:
     - apt-get update
     - DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends --yes

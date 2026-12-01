@@ -13,15 +13,13 @@
 
 .weekly-build-clang-ubuntu24.04:
   needs:
+    - job: weekly-jobs
     - job: ci-image-ubuntu-24.04
       optional: true
   image: $NR_CI_REGISTRY_IMAGE/ci-ubuntu-24.04:$NR_CI_IMAGE_TAG
   extends: .base-build
   rules:
-    - if: $RELEASE == "weekly"
-    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
-      when: manual
-      allow_failure: true
+    - !reference [.weekly-job-rules, rules]
   variables:
     COMPILER: clang++-$CLANG
 
@@ -46,6 +44,8 @@ weekly-build-clang-17-release:
 
 # CLANG rolling
 .weekly-build-clang-ubuntu-rolling:
+  needs:
+    - job: weekly-jobs
   image: ubuntu:rolling
   extends: .base-build
   tags: ["$TAG"]
@@ -53,10 +53,7 @@ weekly-build-clang-17-release:
     matrix:
       - TAG: ["CTTC", "arm64"]
   rules:
-    - if: $RELEASE == "weekly"
-    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
-      when: manual
-      allow_failure: true
+    - !reference [.weekly-job-rules, rules]
   before_script:
     - apt --quiet update
     - apt --quiet upgrade --yes
