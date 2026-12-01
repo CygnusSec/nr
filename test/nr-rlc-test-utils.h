@@ -90,9 +90,11 @@ class NrRlcTestCaptureMac : public NrMacSapProvider
 
     void BufferStatusReport(BufferStatusReportParameters params) override
     {
+        m_bsrs.push_back(params);
     }
 
-    std::vector<Ptr<Packet>> m_pdus; ///< captured PDUs in transmission order
+    std::vector<Ptr<Packet>> m_pdus;                  ///< captured PDUs in transmission order
+    std::vector<BufferStatusReportParameters> m_bsrs; ///< captured buffer status reports
 };
 
 /// One SDU of a test stream: fill byte (identifying the SDU) and size in bytes

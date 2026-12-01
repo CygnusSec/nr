@@ -123,6 +123,9 @@ NrRlcTm::DoNotifyTxOpportunity(NrMacSapUser::TxOpportunityParameters txOpParams)
     {
         NS_LOG_WARN("TX opportunity too small = " << txOpParams.bytes
                                                   << " (PDU size: " << packet->GetSize() << ")");
+        // The MAC scheduler accounted the granted bytes as sent; report the
+        // buffer status again, or it never schedules the PDU that is still here
+        DoTransmitBufferStatusReport();
         return;
     }
 
