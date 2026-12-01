@@ -4,9 +4,8 @@
 
 # End-to-end test of nr with the 5G-LENA O-RAN Interface (LORI): fetches ns-3
 # and LORI, then runs the LORI examples and tests without and with the O-RAN SC
-# Near-RT RIC. It runs in the daily scheduled pipeline (RELEASE == "daily") and
-# in pipelines started manually from the web interface; in merge request
-# pipelines it can be started manually.
+# Near-RT RIC. It runs in the daily scheduled pipeline (RELEASE == "daily"); in
+# merge request and web pipelines it starts with the manual daily-jobs job.
 #
 # The RIC and the simulations run in Docker containers created in a
 # Docker-in-Docker service; see tools/lori-ci/run-lori-ci.sh. Runner
@@ -17,16 +16,13 @@
 daily-lori-e2e:
   stage: build
   image: docker:27.5
-  needs: []
+  needs:
+    - job: daily-jobs
   services:
     - name: docker:27.5-dind
       alias: docker
   rules:
-    - if: $RELEASE == "daily"
-    - if: '$CI_PIPELINE_SOURCE == "web"'
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      when: manual
-      allow_failure: true
+    - !reference [.daily-job-rules, rules]
   variables:
     DOCKER_HOST: tcp://docker:2376
     DOCKER_TLS_CERTDIR: "/certs"

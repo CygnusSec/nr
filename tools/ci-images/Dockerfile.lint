@@ -1,0 +1,21 @@
+# Copyright (c) 2026 Centre Tecnologic de Telecomunicacions de Catalunya (CTTC)
+#
+# SPDX-License-Identifier: GPL-2.0-only
+
+# Code-linting jobs (everything in .gitlab-ci-code-linting.yml except reuse,
+# clang-tidy and the MR review job)
+FROM alpine:latest
+
+RUN apk add --no-cache bash git grep python3 g++
+
+RUN python3 -m venv /opt/venv \
+    && /opt/venv/bin/pip install --no-cache-dir \
+       clang-format==20.1.0 \
+       black isort \
+       codespell \
+       lizard==1.23.0 \
+       pyyaml cmake cmake-format ninja \
+       GitPython \
+       httpx[http2]
+
+ENV PATH=/opt/venv/bin:${PATH}

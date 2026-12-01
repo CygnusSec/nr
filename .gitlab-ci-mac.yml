@@ -7,6 +7,9 @@
 # Check if everything builds fine under debug, default, and release, on MacOS.
 
 .build-macos-base:
+  needs:
+    - job: daily-jobs
+      optional: true
   extends: .base-build
   tags:
     - macOS
@@ -15,11 +18,7 @@
     - brew upgrade
     - brew install ninja cmake ccache libxml2 eigen git
   rules:
-    - if: $RELEASE == "weekly"
-    - if: $RELEASE == "daily"
-    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
-      when: manual
-      allow_failure: true
+    - !reference [.daily-and-weekly-job-rules, rules]
 
 scheduled-macos-debug:
   extends: .build-macos-base

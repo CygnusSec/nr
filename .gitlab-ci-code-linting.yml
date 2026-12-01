@@ -8,6 +8,7 @@
 
 # REUSE license checking
 reuse:
+  needs: []
   stage: code-linting
   image:
     name: fsfe/reuse:latest
@@ -17,14 +18,11 @@ reuse:
 
 # Clang-format
 check-style-clang-format:
+  needs:
+    - job: ci-image-lint
+      optional: true
   stage: code-linting
-  image: alpine:latest
-  before_script:
-    - apk update
-    - apk add git python3
-    - python3 -m venv .venv
-    - source ./.venv/bin/activate
-    - pip install clang-format==20.1.0
+  image: $NR_CI_REGISTRY_IMAGE/ci-lint:$NR_CI_IMAGE_TAG
   script:
     - git clone -b $NS3_RELEASE_VERSION --depth=1 $NS3_REPOSITORY_URL
     - ln -s ${PWD} ns-3-dev/contrib/nr
@@ -42,8 +40,11 @@ check-style-clang-format:
 
 # Check cmake format
 cmake-format:
+  needs:
+    - job: ci-image-lint
+      optional: true
   stage: code-linting
-  image: alpine:latest
+  image: $NR_CI_REGISTRY_IMAGE/ci-lint:$NR_CI_IMAGE_TAG
   rules:
     # Always run when a pipeline is started manually from the web UI.
     - if: '$CI_PIPELINE_SOURCE == "web"'
@@ -51,12 +52,6 @@ cmake-format:
     - changes:
         - "**/CMakeLists.txt"
         - "**/*.cmake"
-  before_script:
-    - apk update
-    - apk add git python3 g++
-    - python3 -m venv .venv
-    - source ./.venv/bin/activate
-    - pip install pyyaml cmake cmake-format ninja
   script:
     - git clone -b $NS3_RELEASE_VERSION --depth=1 $NS3_REPOSITORY_URL
     - mkdir -p ns-3-dev/contrib/nr/
@@ -70,8 +65,11 @@ cmake-format:
 
 # Check Python format
 python-format:
+  needs:
+    - job: ci-image-lint
+      optional: true
   stage: code-linting
-  image: alpine:latest
+  image: $NR_CI_REGISTRY_IMAGE/ci-lint:$NR_CI_IMAGE_TAG
   rules:
     # Always run when a pipeline is started manually from the web UI.
     - if: '$CI_PIPELINE_SOURCE == "web"'
@@ -79,12 +77,6 @@ python-format:
     - changes:
         - "**/*.py"
         - "**/pyproject.toml"
-  before_script:
-    - apk update
-    - apk add git python3
-    - python3 -m venv .venv
-    - source ./.venv/bin/activate
-    - pip install black isort
   script:
     - black --check .
     - isort --check .
@@ -92,15 +84,11 @@ python-format:
 
 # Spell checking
 spell-check:
+  needs:
+    - job: ci-image-lint
+      optional: true
   stage: code-linting
-  image: alpine:latest
-  before_script:
-    - apk update
-    - apk add git python3
-    - python3 -m venv .venv
-    - source ./.venv/bin/activate
-    # Python <3.11 also requires the 'tomli' package
-    - pip install codespell
+  image: $NR_CI_REGISTRY_IMAGE/ci-lint:$NR_CI_IMAGE_TAG
   script:
     # Get commit messages
     - if (git remote | grep -qw upstream) ; then
@@ -124,8 +112,11 @@ spell-check:
 # the module never blocks an unrelated MR. See
 # tools/lizard/check-complexity.py for details.
 complexity:
+  needs:
+    - job: ci-image-lint
+      optional: true
   stage: code-linting
-  image: alpine:latest
+  image: $NR_CI_REGISTRY_IMAGE/ci-lint:$NR_CI_IMAGE_TAG
   rules:
     # Run in every merge-request pipeline whose changes (against the MR
     # target branch) touch C++ sources.
@@ -147,12 +138,6 @@ complexity:
     # not block the pipeline while waiting to be started.
     - when: manual
       allow_failure: true
-  before_script:
-    - apk update
-    - apk add git python3
-    - python3 -m venv .venv
-    - source ./.venv/bin/activate
-    - pip install lizard==1.23.0
   script:
     # Clone the upstream default branch once and reuse it as the baseline so we
     # don't pay for a second clone inside the script.
@@ -164,20 +149,17 @@ complexity:
 
 # Clang-tidy
 clang-tidy-19:
+  needs:
+    - job: ci-image-ubuntu-24.04
+      optional: true
   stage: code-linting
-  image: ubuntu:latest
+  image: $NR_CI_REGISTRY_IMAGE/ci-ubuntu-24.04:$NR_CI_IMAGE_TAG
   rules:
     - changes:
         - "**/*.cc"
         - "**/*.h"
     - when: manual
       allow_failure: true
-  before_script:
-    - apt update
-    - DEBIAN_FRONTEND=noninteractive apt install -y
-      clang cmake
-      clang-tidy clang-tidy-19
-      git libsqlite3-dev libeigen3-dev
   script:
     - git clone -b $NS3_RELEASE_VERSION --depth=1 $NS3_REPOSITORY_URL
     - ln -s ${PWD} ns-3-dev/contrib/nr
@@ -192,7 +174,6 @@ clang-tidy-19:
     - echo "No clang-tidy errors found"
     - popd
     - rm -rf ns-3-dev
-  dependencies: []
   artifacts:
     paths:
       - clang-tidy-output.log
@@ -204,14 +185,11 @@ clang-tidy-19:
 
 # Check commit format and style
 check-commit-message:
+  needs:
+    - job: ci-image-lint
+      optional: true
   stage: code-linting
-  image: alpine:latest
-  before_script:
-    - apk update
-    - apk add git python3
-    - python3 -m venv .venv
-    - source ./.venv/bin/activate
-    - pip install GitPython
+  image: $NR_CI_REGISTRY_IMAGE/ci-lint:$NR_CI_IMAGE_TAG
   script:
     # Check source code and commit messages
     - ./tools/check-commit-message/check-commit-message.py
@@ -220,11 +198,11 @@ check-commit-message:
 
 # Check for emacs line presence
 emacs-line:
+  needs:
+    - job: ci-image-lint
+      optional: true
   stage: code-linting
-  image: alpine:latest
-  before_script:
-    - apk update
-    - apk add grep
+  image: $NR_CI_REGISTRY_IMAGE/ci-lint:$NR_CI_IMAGE_TAG
   script:
     - if ( egrep -rn --include="*.h" --include="*.cc" --include="*.c" --include="*.py" --include="*.rst" "c-file-style:|py-indent-offset:" ) ; then
       echo "Found Emacs lines on the above C/C++, Python and RST files" ;
@@ -238,11 +216,11 @@ emacs-line:
 
 # Check for header module include in module sources
 header-module-include:
+  needs:
+    - job: ci-image-lint
+      optional: true
   stage: code-linting
-  image: alpine:latest
-  before_script:
-    - apk update
-    - apk add grep
+  image: $NR_CI_REGISTRY_IMAGE/ci-lint:$NR_CI_IMAGE_TAG
   script:
     - if ( egrep -rn --include="*.h" --include="*.cc" "#include \"ns3/nr-module.h\"" ./model ./helper ./utils ) ; then
       echo "Found nr-module.h includes on the above nr module source files. Replace with actual nr headers." ;
@@ -256,14 +234,11 @@ header-module-include:
 
 # Check for dead urls
 check-dead-urls:
+  needs:
+    - job: ci-image-lint
+      optional: true
   stage: code-linting
-  image: alpine:latest
-  before_script:
-    - apk update
-    - apk add git python3
-    - python3 -m venv .venv
-    - source ./.venv/bin/activate
-    - pip install httpx[http2]
+  image: $NR_CI_REGISTRY_IMAGE/ci-lint:$NR_CI_IMAGE_TAG
   script:
     - echo 'nameserver 1.1.1.1' > /etc/resolv.conf
     - ./tools/check-dead-urls.py ./
@@ -281,6 +256,7 @@ check-dead-urls:
 # job log has the verdict and the reason for it; the artifact review.md is the full
 # review. The job fails if the MR is rejected. It runs on CTTC runners.
 mr-triage:
+  needs: []
   stage: code-linting
   image: python:3.12
   rules:
