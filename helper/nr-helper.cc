@@ -85,6 +85,9 @@ NrHelper::NrHelper()
     m_gnbAntennaFactory.SetTypeId(UniformPlanarArray::GetTypeId());
     m_gnbBwpManagerAlgoFactory.SetTypeId(BwpManagerAlgorithmStatic::GetTypeId());
     m_ueBwpManagerAlgoFactory.SetTypeId(BwpManagerAlgorithmStatic::GetTypeId());
+    m_ueBwpManagerFactory.SetTypeId(BwpManagerUe::GetTypeId());
+    m_ueRrcFactory.SetTypeId(NrUeRrc::GetTypeId());
+    m_epcUeNasFactory.SetTypeId(NrEpcUeNas::GetTypeId());
     m_gnbUlAmcFactory.SetTypeId(NrAmc::GetTypeId());
     m_gnbDlAmcFactory.SetTypeId(NrAmc::GetTypeId());
     m_gnbBeamManagerFactory.SetTypeId(BeamManager::GetTypeId());
@@ -374,11 +377,32 @@ NrHelper::UpdateDeviceConfigs(const NetDeviceContainer& netDevs)
     }
 }
 
+ObjectFactory
+NrHelper::GetUeMacFactory(uint8_t bwpId) const
+{
+    NS_LOG_FUNCTION(this << +bwpId);
+    return m_ueMacFactory;
+}
+
+ObjectFactory
+NrHelper::GetUePhyFactory(uint8_t bwpId) const
+{
+    NS_LOG_FUNCTION(this << +bwpId);
+    return m_uePhyFactory;
+}
+
+ObjectFactory
+NrHelper::GetUeSpectrumFactory(uint8_t bwpId) const
+{
+    NS_LOG_FUNCTION(this << +bwpId);
+    return m_ueSpectrumFactory;
+}
+
 Ptr<NrUeMac>
-NrHelper::CreateUeMac() const
+NrHelper::CreateUeMac(const ObjectFactory& macFactory) const
 {
     NS_LOG_FUNCTION(this);
-    Ptr<NrUeMac> mac = m_ueMacFactory.Create<NrUeMac>();
+    Ptr<NrUeMac> mac = macFactory.Create<NrUeMac>();
     return mac;
 }
 
@@ -387,11 +411,13 @@ NrHelper::CreateUePhy(const Ptr<Node>& n,
                       const BandwidthPartInfoPtr& bwp,
                       const Ptr<NrUeNetDevice>& dev,
                       const NrSpectrumPhy::NrPhyDlHarqFeedbackCallback& dlHarqCallback,
-                      const NrSpectrumPhy::NrPhyRxCtrlEndOkCallback& phyRxCtrlCallback)
+                      const NrSpectrumPhy::NrPhyRxCtrlEndOkCallback& phyRxCtrlCallback,
+                      const ObjectFactory& phyFactory,
+                      const ObjectFactory& spectrumFactory)
 {
     NS_LOG_FUNCTION(this);
 
-    Ptr<NrUePhy> phy = m_uePhyFactory.Create<NrUePhy>();
+    Ptr<NrUePhy> phy = phyFactory.Create<NrUePhy>();
 
     NS_ASSERT(bwp->GetChannel() != nullptr);
 
@@ -413,8 +439,7 @@ NrHelper::CreateUePhy(const Ptr<Node>& n,
         mm,
         "MobilityModel needs to be set on node before calling NrHelper::InstallUeDevice ()");
 
-    Ptr<NrSpectrumPhy> channelPhy =
-        m_ueSpectrumFactory.Create<NrSpectrumPhy>(); // Create NrSpectrumPhy
+    Ptr<NrSpectrumPhy> channelPhy = spectrumFactory.Create<NrSpectrumPhy>(); // Create NrSpectrumPhy
 
     channelPhy->SetPhyDlHarqFeedbackCallback(dlHarqCallback);
 
@@ -524,7 +549,7 @@ NrHelper::InstallSingleUeDevice(
         cc->SetDlBandwidth(static_cast<uint16_t>(bwInKhz / 100));
         cc->SetArfcn(NrPhy::FrequencyHzToArfcn(allBwps[bwpId].get()->m_centralFrequency));
 
-        auto mac = CreateUeMac();
+        auto mac = CreateUeMac(GetUeMacFactory(bwpId));
         cc->SetMac(mac);
 
         auto phy = CreateUePhy(n,
@@ -534,7 +559,9 @@ NrHelper::InstallSingleUeDevice(
                                std::bind(&NrUeNetDevice::RouteIngoingCtrlMsgs,
                                          dev,
                                          std::placeholders::_1,
-                                         cc->GetArfcn()));
+                                         cc->GetArfcn()),
+                               GetUePhyFactory(bwpId),
+                               GetUeSpectrumFactory(bwpId));
 
         phy->SetBwpId(bwpId);
         cc->SetPhy(phy);
@@ -553,7 +580,7 @@ NrHelper::InstallSingleUeDevice(
     }
 
     Ptr<NrUeComponentCarrierManager> ccmUe =
-        DynamicCast<NrUeComponentCarrierManager>(CreateObject<BwpManagerUe>());
+        DynamicCast<NrUeComponentCarrierManager>(m_ueBwpManagerFactory.Create<BwpManagerUe>());
     DynamicCast<BwpManagerUe>(ccmUe)->SetBwpManagerAlgorithm(
         m_ueBwpManagerAlgoFactory.Create<BwpManagerAlgorithm>());
 
@@ -563,7 +590,7 @@ NrHelper::InstallSingleUeDevice(
                   "UL primary index out of bounds. Configure PrimaryUlIndex attribute of "
                   "NrUeNetDevice correctly.");
 
-    Ptr<NrUeRrc> rrc = CreateObject<NrUeRrc>();
+    Ptr<NrUeRrc> rrc = m_ueRrcFactory.Create<NrUeRrc>();
     rrc->SetPrimaryUlIndex(primaryUlIndex.Get());
     rrc->m_numberOfComponentCarriers = ueCcMap.size();
     // run InitializeSap to create the proper number of sap provider/users
@@ -609,7 +636,7 @@ NrHelper::InstallSingleUeDevice(
     {
         rrc->SetUseRlcSm(true);
     }
-    Ptr<NrEpcUeNas> nas = CreateObject<NrEpcUeNas>();
+    Ptr<NrEpcUeNas> nas = m_epcUeNasFactory.Create<NrEpcUeNas>();
 
     nas->SetAsSapProvider(rrc->GetAsSapProvider());
     nas->SetDevice(dev);
@@ -1273,10 +1300,10 @@ NrHelper::DoAttachToGnb(const Ptr<NetDevice>& ueDevice, const Ptr<NetDevice>& gn
     if (m_nrEpcHelper && (ueNode->GetObject<Ipv4>() || ueNode->GetObject<Ipv6>()))
     {
         // activate default QoS flow, in the home network of the UE
-        m_ueEpcHelpers.at(ueDevice)->ActivateQosFlow(ueDevice,
-                                                     ueNetDev->GetImsi(),
-                                                     NrQosRule::Default(),
-                                                     NrQosFlow(NrQosFlow::NGBR_VIDEO_TCP_DEFAULT));
+        GetUeEpcHelper(ueDevice)->ActivateQosFlow(ueDevice,
+                                                  ueNetDev->GetImsi(),
+                                                  NrQosRule::Default(),
+                                                  NrQosFlow(NrQosFlow::NGBR_VIDEO_TCP_DEFAULT));
     }
 
     RegisterUeAtGnb(ueNetDev, gnbNetDev);
@@ -1319,6 +1346,13 @@ NrHelper::RegisterUeAtGnb(const Ptr<NrUeNetDevice>& ueNetDev, const Ptr<NrGnbNet
     {
         m_beamformingHelper->AddBeamformingTask(gnbNetDev, ueNetDev);
     }
+}
+
+Ptr<NrEpcHelper>
+NrHelper::GetUeEpcHelper(const Ptr<NetDevice>& ueDevice) const
+{
+    auto it = m_ueEpcHelpers.find(ueDevice);
+    return it != m_ueEpcHelpers.end() ? it->second : m_nrEpcHelper;
 }
 
 void
@@ -1376,7 +1410,7 @@ NrHelper::ActivateDedicatedQosFlow(Ptr<NetDevice> ueDevice, NrQosFlow flow, Ptr<
     NS_ASSERT_MSG(m_nrEpcHelper, "dedicated QoS flows cannot be set up when the EPC is not used");
 
     uint64_t imsi = ueDevice->GetObject<NrUeNetDevice>()->GetImsi();
-    uint8_t qosFlowId = m_ueEpcHelpers.at(ueDevice)->ActivateQosFlow(ueDevice, imsi, rule, flow);
+    uint8_t qosFlowId = GetUeEpcHelper(ueDevice)->ActivateQosFlow(ueDevice, imsi, rule, flow);
     return qosFlowId;
 }
 
@@ -1392,10 +1426,10 @@ NrHelper::ActivateUnstructuredQosFlow(Ptr<NetDevice> ueDevice,
 
     // in the home network of the UE, as the other QoS flows
     uint64_t imsi = ueDevice->GetObject<NrUeNetDevice>()->GetImsi();
-    return m_ueEpcHelpers.at(ueDevice)->ActivateUnstructuredQosFlow(ueDevice,
-                                                                    imsi,
-                                                                    protocolNumber,
-                                                                    flow);
+    return GetUeEpcHelper(ueDevice)->ActivateUnstructuredQosFlow(ueDevice,
+                                                                 imsi,
+                                                                 protocolNumber,
+                                                                 flow);
 }
 
 void
@@ -1501,6 +1535,48 @@ NrHelper::SetGnbAntennaTypeId(const std::string& typeId)
 {
     NS_LOG_FUNCTION(this);
     m_gnbAntennaFactory.SetTypeId(typeId);
+}
+
+void
+NrHelper::SetUeMacTypeId(const TypeId& typeId)
+{
+    NS_LOG_FUNCTION(this);
+    m_ueMacFactory.SetTypeId(typeId);
+}
+
+void
+NrHelper::SetUePhyTypeId(const TypeId& typeId)
+{
+    NS_LOG_FUNCTION(this);
+    m_uePhyFactory.SetTypeId(typeId);
+}
+
+void
+NrHelper::SetUeSpectrumTypeId(const TypeId& typeId)
+{
+    NS_LOG_FUNCTION(this);
+    m_ueSpectrumFactory.SetTypeId(typeId);
+}
+
+void
+NrHelper::SetUeRrcTypeId(const TypeId& typeId)
+{
+    NS_LOG_FUNCTION(this);
+    m_ueRrcFactory.SetTypeId(typeId);
+}
+
+void
+NrHelper::SetEpcUeNasTypeId(const TypeId& typeId)
+{
+    NS_LOG_FUNCTION(this);
+    m_epcUeNasFactory.SetTypeId(typeId);
+}
+
+void
+NrHelper::SetUeBwpManagerTypeId(const TypeId& typeId)
+{
+    NS_LOG_FUNCTION(this);
+    m_ueBwpManagerFactory.SetTypeId(typeId);
 }
 
 void
@@ -1653,6 +1729,7 @@ NrHelper::AssignStreams(NetDeviceContainer c, int64_t stream)
                 currentStream +=
                     DoAssignStreamsToChannelObjects(nrUe->GetPhy(bwp)->GetSpectrumPhy(),
                                                     currentStream);
+                currentStream += nrUe->GetPhy(bwp)->AssignStreams(currentStream);
             }
         }
     }

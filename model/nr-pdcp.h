@@ -164,7 +164,6 @@ class NR_EXPORT NrPdcp : public Object // SimpleRefCount<NrPdcp>
      */
     TracedCallback<uint16_t, uint8_t, uint32_t, uint64_t> m_rxPdu;
 
-  private:
     /**
      * State variables. See section 7.1 in TS 36.323
      */
@@ -174,6 +173,7 @@ class NR_EXPORT NrPdcp : public Object // SimpleRefCount<NrPdcp>
      */
     uint16_t m_rxSequenceNumber;
 
+  private:
     /**
      * Constants. See section 7.2 in TS 36.323
      */

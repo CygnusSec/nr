@@ -55,6 +55,7 @@ class NR_EXPORT NrControlMessage : public SimpleRefCount<NrControlMessage>
         DL_HARQ,       //!< DL HARQ feedback
         SR,            //!< Scheduling Request: asking for space
         SRS,           //!< SRS
+        SL_HARQ,       //!< SL HARQ feedback
     };
 
     /**

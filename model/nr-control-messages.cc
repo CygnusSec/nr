@@ -374,6 +374,9 @@ operator<<(std::ostream& os, const NrControlMessage::messageType& item)
     case NrControlMessage::SRS:
         os << "SRS";
         break;
+    case NrControlMessage::SL_HARQ:
+        os << "SL_HARQ";
+        break;
     default:
         os << "UNKNOWN";
         break;

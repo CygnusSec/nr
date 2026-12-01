@@ -218,6 +218,24 @@ class NR_EXPORT NrEpcPgwApplication : public Application
     void SetUnstructuredSessionRequestCallback(Callback<void, uint64_t, uint8_t, uint16_t> cb);
 
     /**
+     * Register a remote UE connected to an L3 UE-to-Network relay UE, so that
+     * downlink packets addressed to the remote UE are sent to the relay UE
+     *
+     * @param relayImsi IMSI of the relay UE
+     * @param ueAddr the IPv4 address of the remote UE
+     */
+    void AddRemoteUe(uint64_t relayImsi, Ipv4Address ueAddr);
+
+    /**
+     * Deregister a remote UE that was previously connected to an L3 UE-to-Network
+     * relay UE.  The registration is removed only if it refers to this relay UE.
+     *
+     * @param relayImsi IMSI of the relay UE
+     * @param ueAddr the IPv4 address of the remote UE
+     */
+    void RemoveRemoteUe(uint64_t relayImsi, Ipv4Address ueAddr);
+
+    /**
      * TracedCallback signature for data Packet reception event.
      *
      * @param [in] packet The data packet sent from the internet.
@@ -472,6 +490,11 @@ class NR_EXPORT NrEpcPgwApplication : public Application
 
     /// callback creating the egress device of an unstructured session that has none
     Callback<void, uint64_t, uint8_t, uint16_t> m_unstructuredSessionRequestCallback;
+
+    /**
+     * NrUeInfo of the L3 UE-to-Network relay UE, stored by remote UE IPv4 address
+     */
+    std::map<Ipv4Address, Ptr<NrUeInfo>> m_ueInfoByRemoteUeAddrMap;
 
     /**
      * UDP port to be used for GTP-U

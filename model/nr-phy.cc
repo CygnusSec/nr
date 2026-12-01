@@ -455,6 +455,38 @@ NrPhy::GetPattern(const std::vector<LteNrTddSlotType>& pattern)
     return ss.str();
 }
 
+std::vector<LteNrTddSlotType>
+NrPhy::ParsePattern(const std::string& pattern)
+{
+    static std::unordered_map<std::string, LteNrTddSlotType> lookupTable = {
+        {"DL", LteNrTddSlotType::DL},
+        {"UL", LteNrTddSlotType::UL},
+        {"S", LteNrTddSlotType::S},
+        {"F", LteNrTddSlotType::F},
+    };
+
+    std::vector<LteNrTddSlotType> vector;
+    std::stringstream ss(pattern);
+    std::string token;
+    std::vector<std::string> extracted;
+
+    while (std::getline(ss, token, '|'))
+    {
+        extracted.push_back(token);
+    }
+
+    for (const auto& v : extracted)
+    {
+        if (lookupTable.find(v) == lookupTable.end())
+        {
+            NS_FATAL_ERROR("Pattern type " << v << " not valid. Valid values are: DL UL F S");
+        }
+        vector.push_back(lookupTable[v]);
+    }
+
+    return vector;
+}
+
 void
 NrPhy::SetPowerAllocationType(enum NrSpectrumValueHelper::PowerAllocationType powerAllocationType)
 {

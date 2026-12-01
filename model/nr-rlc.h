@@ -187,6 +187,13 @@ class NR_EXPORT NrRlc : public Object // SimpleRefCount<NrRlc>
                         bool lastFieldIsComplete,
                         bool heldSegmentIsUsable);
 
+    /**
+     * Deliver a reassembled RLC SDU (a PDCP PDU) to the upper layer.
+     *
+     * @param p the PDCP PDU
+     */
+    virtual void DeliverPdcpPdu(Ptr<Packet> p);
+
     NrRlcSapUser* m_rlcSapUser;         ///< RLC SAP user
     NrRlcSapProvider* m_rlcSapProvider; ///< RLC SAP provider
 

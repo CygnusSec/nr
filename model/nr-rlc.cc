@@ -296,11 +296,17 @@ NrRlc::ReassembleSdus(std::list<Ptr<Packet>>& dataFields,
 
     for (const auto& sdu : dataFields)
     {
-        m_rlcSapUser->ReceivePdcpPdu(sdu);
+        DeliverPdcpPdu(sdu);
     }
     dataFields.clear();
 
     return keepS0 != nullptr;
+}
+
+void
+NrRlc::DeliverPdcpPdu(Ptr<Packet> p)
+{
+    m_rlcSapUser->ReceivePdcpPdu(p);
 }
 
 ////////////////////////////////////////

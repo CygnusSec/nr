@@ -611,11 +611,33 @@ class NR_EXPORT NrUePhy : public NrPhy
      */
     void SetGenieRsrpCallback(Callback<std::map<uint16_t, double>> cb);
 
+    /**
+     * @brief Assign a fixed random variable stream number to the random variables
+     * used by this model. Returns the number of streams (possibly zero) that
+     * have been assigned.
+     *
+     * @param stream first stream index to use
+     * @return the number of stream indices assigned by this model
+     */
+    int64_t AssignStreams(int64_t stream);
+
   protected:
     /**
      * @brief DoDispose method inherited from Object
      */
     void DoDispose() override;
+
+    /**
+     * Assign a fixed random variable stream number to the random variables used by this model.
+     * The base implementation assigns no streams.
+     *
+     * Subclasses that override this method are expected to chain up to
+     * their parent's implementation and then set their own streams
+     *
+     * @param stream first stream index to use
+     * @return the number of stream indices assigned by this model
+     */
+    virtual int64_t DoAssignStreams(int64_t stream);
     /**
      * Returns the number of RBs per RBG
      * @return the number of RBs per RBG

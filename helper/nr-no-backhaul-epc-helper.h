@@ -105,6 +105,25 @@ class NR_EXPORT NrNoBackhaulEpcHelper : public NrRanEpcHelper
      */
     Ptr<NrEpcMmeApplication> GetMmeApplication() const;
 
+    /**
+     * Inform the PGW of a remote UE connected to an L3 UE-to-Network relay UE,
+     * so that downlink packets addressed to the remote UE are sent to the relay UE.
+     * Only IPv4 is supported.
+     *
+     * @param relayImsi IMSI of the relay UE
+     * @param ueAddr the IPv4 address of the remote UE
+     */
+    void AddRemoteUe(uint64_t relayImsi, Ipv4Address ueAddr);
+
+    /**
+     * Inform the PGW that a remote UE is no longer connected to an L3
+     * UE-to-Network relay UE.
+     *
+     * @param relayImsi IMSI of the relay UE
+     * @param ueAddr the IPv4 address of the remote UE
+     */
+    void RemoveRemoteUe(uint64_t relayImsi, Ipv4Address ueAddr);
+
   protected:
     void NotifyConstructionCompleted() override;
 

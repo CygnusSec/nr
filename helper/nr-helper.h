@@ -569,6 +569,60 @@ class NR_EXPORT NrHelper : public Object
     void SetGnbAntennaAttribute(const std::string& n, const AttributeValue& v);
 
     /**
+     * @brief Set the TypeId of the UE MAC. Works only before it is created.
+     *
+     * @param typeId the type of the object
+     *
+     * @see NrUeMac
+     */
+    void SetUeMacTypeId(const TypeId& typeId);
+
+    /**
+     * @brief Set the TypeId of the UE PHY. Works only before it is created.
+     *
+     * @param typeId the type of the object
+     *
+     * @see NrUePhy
+     */
+    void SetUePhyTypeId(const TypeId& typeId);
+
+    /**
+     * @brief Set the TypeId of the UE spectrum PHY. Works only before it is created.
+     *
+     * @param typeId the type of the object
+     *
+     * @see NrSpectrumPhy
+     */
+    void SetUeSpectrumTypeId(const TypeId& typeId);
+
+    /**
+     * @brief Set the TypeId of the UE RRC. Works only before it is created.
+     *
+     * @param typeId the type of the object
+     *
+     * @see NrUeRrc
+     */
+    void SetUeRrcTypeId(const TypeId& typeId);
+
+    /**
+     * @brief Set the TypeId of the UE NAS. Works only before it is created.
+     *
+     * @param typeId the type of the object
+     *
+     * @see NrEpcUeNas
+     */
+    void SetEpcUeNasTypeId(const TypeId& typeId);
+
+    /**
+     * @brief Set the TypeId of the UE BWP manager. Works only before it is created.
+     *
+     * @param typeId the type of the object
+     *
+     * @see BwpManagerUe
+     */
+    void SetUeBwpManagerTypeId(const TypeId& typeId);
+
+    /**
      * @brief Set the TypeId of the UE Channel Access Manager. Works only before it is created.
      *
      * @param typeId the type of the object
@@ -1086,6 +1140,38 @@ class NR_EXPORT NrHelper : public Object
                          Ptr<NetDevice> sourceGnbDev,
                          uint16_t targetCellId);
 
+  protected:
+    /**
+     * Get the object factory used to create the UE MAC of a bandwidth part.
+     * Subclasses may override it to install different MAC types on different
+     * bandwidth parts of the same UE.
+     *
+     * @param bwpId the index of the bandwidth part within the UE device
+     * @return the factory configured with SetUeMacTypeId() and SetUeMacAttribute()
+     */
+    virtual ObjectFactory GetUeMacFactory(uint8_t bwpId) const;
+
+    /**
+     * Get the object factory used to create the UE PHY of a bandwidth part.
+     * Subclasses may override it to install different PHY types on different
+     * bandwidth parts of the same UE.
+     *
+     * @param bwpId the index of the bandwidth part within the UE device
+     * @return the factory configured with SetUePhyTypeId() and SetUePhyAttribute()
+     */
+    virtual ObjectFactory GetUePhyFactory(uint8_t bwpId) const;
+
+    /**
+     * Get the object factory used to create the UE spectrum PHY of a bandwidth
+     * part.  Subclasses may override it to install different spectrum PHY types
+     * on different bandwidth parts of the same UE.
+     *
+     * @param bwpId the index of the bandwidth part within the UE device
+     * @return the factory configured with SetUeSpectrumTypeId() and
+     *         SetUeSpectrumAttribute()
+     */
+    virtual ObjectFactory GetUeSpectrumFactory(uint8_t bwpId) const;
+
   private:
     bool IsMimoFeedbackEnabled() const; ///< Let UE compute MIMO feedback with PMI and RI
     ObjectFactory m_pmSearchFactory;    ///< Factory for precoding matrix search algorithm
@@ -1130,12 +1216,14 @@ class NR_EXPORT NrHelper : public Object
     Ptr<NrGnbMac> CreateGnbMac();
     Ptr<NrFhControl> CreateNrFhControl();
 
-    Ptr<NrUeMac> CreateUeMac() const;
+    Ptr<NrUeMac> CreateUeMac(const ObjectFactory& macFactory) const;
     Ptr<NrUePhy> CreateUePhy(const Ptr<Node>& n,
                              const BandwidthPartInfoPtr& bwp,
                              const Ptr<NrUeNetDevice>& dev,
                              const NrSpectrumPhy::NrPhyDlHarqFeedbackCallback& dlHarqCallback,
-                             const NrSpectrumPhy::NrPhyRxCtrlEndOkCallback& phyRxCtrlCallback);
+                             const NrSpectrumPhy::NrPhyRxCtrlEndOkCallback& phyRxCtrlCallback,
+                             const ObjectFactory& phyFactory,
+                             const ObjectFactory& spectrumFactory);
 
     Ptr<NetDevice> InstallSingleUeDevice(
         const Ptr<Node>& n,
@@ -1170,6 +1258,15 @@ class NR_EXPORT NrHelper : public Object
      * @param gnbNetDev the gNB device that serves the UE
      */
     void RegisterUeAtGnb(const Ptr<NrUeNetDevice>& ueNetDev, const Ptr<NrGnbNetDevice>& gnbNetDev);
+
+    /**
+     * Get the EPC helper of the home network of a UE.
+     *
+     * @param ueDevice the UE device
+     * @return the EPC helper recorded when this helper installed the UE, or the EPC helper
+     *         of this helper for a UE installed by another NrHelper
+     */
+    Ptr<NrEpcHelper> GetUeEpcHelper(const Ptr<NetDevice>& ueDevice) const;
 
     /**
      * @brief Move the registration of a UE to the cell to which its RRC connected.
@@ -1208,6 +1305,9 @@ class NR_EXPORT NrHelper : public Object
     ObjectFactory m_gnbAntennaFactory;              //!< UE antenna factory
     ObjectFactory m_gnbBwpManagerAlgoFactory;       //!< BWP manager algorithm factory
     ObjectFactory m_ueBwpManagerAlgoFactory;        //!< BWP manager algorithm factory
+    ObjectFactory m_ueBwpManagerFactory;            //!< UE BWP manager factory
+    ObjectFactory m_ueRrcFactory;                   //!< UE RRC factory
+    ObjectFactory m_epcUeNasFactory;                //!< UE NAS factory
     ObjectFactory m_channelConditionModelFactory;   //!< Channel condition factory
     ObjectFactory m_spectrumPropagationFactory;     //!< Spectrum Factory
     ObjectFactory m_pathlossModelFactory;           //!< Pathloss factory

@@ -250,16 +250,29 @@ NrEpcPgwApplication::RecvFromTunDevice(Ptr<Packet> packet,
         Ipv4Address ueAddr = ipv4Header.GetDestination();
         NS_LOG_LOGIC("packet addressed to UE " << ueAddr);
 
-        // find corresponding NrUeInfo address
-        auto it = m_ueInfoByAddrMap.find(ueAddr);
-        if (it == m_ueInfoByAddrMap.end())
+        // find corresponding NrUeInfo address; a remote UE behind an L3
+        // UE-to-Network relay UE is served through the relay UE's NrUeInfo
+        Ptr<NrUeInfo> ueInfo;
+        if (auto remoteIt = m_ueInfoByRemoteUeAddrMap.find(ueAddr);
+            remoteIt != m_ueInfoByRemoteUeAddrMap.end())
+        {
+            NS_LOG_DEBUG("remote UE " << ueAddr << " reached through relay UE "
+                                      << remoteIt->second->GetUeAddr());
+            ueInfo = remoteIt->second;
+        }
+        else if (auto it = m_ueInfoByAddrMap.find(ueAddr); it != m_ueInfoByAddrMap.end())
+        {
+            ueInfo = it->second;
+        }
+
+        if (!ueInfo)
         {
             NS_LOG_WARN("unknown UE address " << ueAddr);
         }
         else
         {
-            Ipv4Address sgwAddr = it->second->GetSgwAddr();
-            auto teid = it->second->Classify(packet, protocolNumber);
+            Ipv4Address sgwAddr = ueInfo->GetSgwAddr();
+            auto teid = ueInfo->Classify(packet, protocolNumber);
             if (!teid.has_value())
             {
                 NS_LOG_WARN("no matching flow for this packet");
@@ -769,6 +782,30 @@ NrEpcPgwApplication::RecvFromUnstructuredDevice(uint64_t imsi,
     NS_LOG_LOGIC("Send to the SGW over the tunnel of TEID " << teid.value());
     SendToS5uSocket(packet, ueit->second->GetSgwAddr(), teid.value());
     return true;
+}
+
+void
+NrEpcPgwApplication::AddRemoteUe(uint64_t relayImsi, Ipv4Address ueAddr)
+{
+    NS_LOG_FUNCTION(this << relayImsi << ueAddr);
+    auto relayIt = m_ueInfoByImsiMap.find(relayImsi);
+    NS_ABORT_MSG_IF(relayIt == m_ueInfoByImsiMap.end(), "unknown IMSI " << relayImsi);
+    m_ueInfoByRemoteUeAddrMap[ueAddr] = relayIt->second;
+}
+
+void
+NrEpcPgwApplication::RemoveRemoteUe(uint64_t relayImsi, Ipv4Address ueAddr)
+{
+    NS_LOG_FUNCTION(this << relayImsi << ueAddr);
+    auto relayIt = m_ueInfoByImsiMap.find(relayImsi);
+    NS_ABORT_MSG_IF(relayIt == m_ueInfoByImsiMap.end(), "unknown IMSI " << relayImsi);
+    auto remoteIt = m_ueInfoByRemoteUeAddrMap.find(ueAddr);
+    // the remote UE may since have been registered through another relay UE,
+    // and that registration may already have been removed
+    if (remoteIt != m_ueInfoByRemoteUeAddrMap.end() && remoteIt->second == relayIt->second)
+    {
+        m_ueInfoByRemoteUeAddrMap.erase(remoteIt);
+    }
 }
 
 } // namespace ns3

@@ -792,6 +792,20 @@ NrNoBackhaulEpcHelper::AssignStreams(int64_t stream)
     return (currentStream - stream);
 }
 
+void
+NrNoBackhaulEpcHelper::AddRemoteUe(uint64_t relayImsi, Ipv4Address ueAddr)
+{
+    NS_LOG_FUNCTION(this << relayImsi << ueAddr);
+    m_pgwApp->AddRemoteUe(relayImsi, ueAddr);
+}
+
+void
+NrNoBackhaulEpcHelper::RemoveRemoteUe(uint64_t relayImsi, Ipv4Address ueAddr)
+{
+    NS_LOG_FUNCTION(this << relayImsi << ueAddr);
+    m_pgwApp->RemoveRemoteUe(relayImsi, ueAddr);
+}
+
 std::pair<Ptr<Node>, Ipv4Address>
 NrNoBackhaulEpcHelper::SetupRemoteHost(std::optional<std::string> dataRate,
                                        std::optional<uint16_t> mtu,

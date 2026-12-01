@@ -2338,4 +2338,17 @@ NrUePhy::GetPmSearch() const
     return m_pmSearch;
 }
 
+int64_t
+NrUePhy::AssignStreams(int64_t stream)
+{
+    return DoAssignStreams(stream);
+}
+
+int64_t
+NrUePhy::DoAssignStreams(int64_t stream)
+{
+    NS_LOG_FUNCTION(this << stream);
+    return 0;
+}
+
 } // namespace ns3

@@ -39,8 +39,6 @@ class NR_EXPORT NrEpcUeNas : public Object
      */
     ~NrEpcUeNas() override;
 
-    // inherited from Object
-    void DoDispose() override;
     /**
      * @brief Get the type ID.
      * @return the object TypeId
@@ -148,7 +146,7 @@ class NR_EXPORT NrEpcUeNas : public Object
      *
      * @return true if successful, false if an error occurred
      */
-    bool Send(Ptr<Packet> p, uint16_t protocolNumber);
+    virtual bool Send(Ptr<Packet> p, uint16_t protocolNumber);
 
     /**
      * Definition of NAS states as per "LTE - From theory to practice",
@@ -178,6 +176,41 @@ class NR_EXPORT NrEpcUeNas : public Object
      */
     typedef void (*StateTracedCallback)(const State oldState, const State newState);
 
+  protected:
+    // inherited from Object
+    void DoDispose() override;
+
+    /**
+     * Receive data
+     * @param packet the packet
+     * @param qfi the QFI of the flow the packet arrived on
+     */
+    virtual void DoRecvData(Ptr<Packet> packet, uint8_t qfi);
+
+    /// The current UE NAS state.
+    State m_state;
+
+    /// NR SAP provider
+    NrAsSapProvider* m_asSapProvider;
+    /// NR SAP user
+    NrAsSapUser* m_asSapUser;
+
+    Callback<void, Ptr<Packet>, uint16_t> m_forwardUpCallback; ///< upward callback
+
+    /// QosFlowToBeActivated structure
+    struct NR_EXPORT QosFlowToBeActivated
+    {
+        NrQosFlow flow;      ///< QoS flow
+        Ptr<NrQosRule> rule; ///< QoS rule
+    };
+
+    /**
+     * QoS flows to be activated list maintained and to be used for reconnecting
+     * an out-of-sync UE
+     *
+     */
+    std::list<QosFlowToBeActivated> m_qosFlowsToBeActivatedListForReconnection;
+
   private:
     // NR AS SAP methods
     /// Notify successful connection
@@ -188,13 +221,6 @@ class NR_EXPORT NrEpcUeNas : public Object
     void DoNotifyConnectionReleased();
     /// Deactivate QosFlow
     void DoDeactivateQosFlow(uint8_t qfi);
-
-    /**
-     * Receive data
-     * @param packet the packet
-     * @param qfi the QFI of the flow the packet arrived on
-     */
-    void DoRecvData(Ptr<Packet> packet, uint8_t qfi);
 
     // internal methods
     /**
@@ -208,9 +234,6 @@ class NR_EXPORT NrEpcUeNas : public Object
      * @param s the destination state
      */
     void SwitchToState(State s);
-
-    /// The current UE NAS state.
-    State m_state;
 
     /**
      * The `StateTransition` trace source. Fired upon every UE NAS state
@@ -228,11 +251,6 @@ class NR_EXPORT NrEpcUeNas : public Object
     /// Closed Subscriber Group identity.
     uint32_t m_csgId;
 
-    /// NR SAP provider
-    NrAsSapProvider* m_asSapProvider;
-    /// NR SAP user
-    NrAsSapUser* m_asSapUser;
-
     NrQosRuleClassifier m_qosRuleClassifier; ///< QoS rule classifier
 
     /// QFI of the unstructured session carrying each network layer protocol, for uplink dispatch
@@ -241,23 +259,7 @@ class NR_EXPORT NrEpcUeNas : public Object
     /// Network layer protocol carried by each unstructured session, for downlink delivery
     std::map<uint8_t, uint16_t> m_unstructuredProtocolByQfi;
 
-    Callback<void, Ptr<Packet>, uint16_t> m_forwardUpCallback; ///< upward callback
-
-    /// QosFlowToBeActivated structure
-    struct NR_EXPORT QosFlowToBeActivated
-    {
-        NrQosFlow flow;      ///< QoS flow
-        Ptr<NrQosRule> rule; ///< QoS rule
-    };
-
     std::list<QosFlowToBeActivated> m_qosFlowsToBeActivatedList; ///< QoS flows to be activated list
-
-    /**
-     * QoS flows to be activated list maintained and to be used for reconnecting
-     * an out-of-sync UE
-     *
-     */
-    std::list<QosFlowToBeActivated> m_qosFlowsToBeActivatedListForReconnection;
 };
 
 } // namespace ns3

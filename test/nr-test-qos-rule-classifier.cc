@@ -18,7 +18,8 @@
  * QoS rules whose packet filters combine address masks/prefixes, port ranges and TOS values. It
  * asserts that Classify() returns the expected rule identifier for matching packets and no value
  * (nullopt) when no rule should match. The same rule configurations are exercised with both IPv4
- * and IPv4-mapped IPv6 addressing.
+ * and IPv4-mapped IPv6 addressing. A further case checks the removal of packet filters from a
+ * QoS rule with NrQosRule::Remove().
  */
 
 #include "ns3/iana-ieee802-numbers.h"
@@ -218,6 +219,60 @@ NrQosRuleClassifierTestCase::DoRun()
                               +m_ruleId,
                               "bad classification of UDP packet");
     }
+}
+
+/**
+ * @ingroup nr-test
+ *
+ * @brief Test case to check NrQosRule::Remove(). Two packet filters are added
+ * to a QoS rule and removed one at a time, checking the return value of
+ * Remove() and the remaining packet filters after each step, including the
+ * removal of a filter that is not present and removal from an empty rule.
+ */
+class NrQosRuleRemoveTestCase : public TestCase
+{
+  public:
+    NrQosRuleRemoveTestCase();
+
+  private:
+    void DoRun() override;
+};
+
+NrQosRuleRemoveTestCase::NrQosRuleRemoveTestCase()
+    : TestCase("NrQosRule packet filter removal")
+{
+}
+
+void
+NrQosRuleRemoveTestCase::DoRun()
+{
+    NrQosRule::PacketFilter f1;
+    f1.remotePortStart = 1000;
+    f1.remotePortEnd = 1000;
+    NrQosRule::PacketFilter f2;
+    f2.remotePortStart = 2000;
+    f2.remotePortEnd = 2000;
+
+    Ptr<NrQosRule> rule = Create<NrQosRule>();
+    rule->Add(f1);
+    rule->Add(f2);
+    NS_TEST_ASSERT_MSG_EQ(rule->GetPacketFilters().size(), 2, "expected two packet filters");
+
+    NS_TEST_ASSERT_MSG_EQ(rule->Remove(f1), true, "removal of f1 should succeed");
+    NS_TEST_ASSERT_MSG_EQ(rule->GetPacketFilters().size(), 1, "expected one packet filter");
+    NS_TEST_ASSERT_MSG_EQ((rule->GetPacketFilters().front() == f2),
+                          true,
+                          "remaining packet filter should be f2");
+
+    NS_TEST_ASSERT_MSG_EQ(rule->Remove(f1), false, "f1 is no longer present");
+    NS_TEST_ASSERT_MSG_EQ(rule->GetPacketFilters().size(), 1, "expected one packet filter");
+
+    NS_TEST_ASSERT_MSG_EQ(rule->Remove(f2), true, "removal of f2 should succeed");
+    NS_TEST_ASSERT_MSG_EQ(rule->GetPacketFilters().empty(), true, "expected no packet filters");
+    NS_TEST_ASSERT_MSG_EQ(rule->Remove(f2), false, "removal from an empty rule should fail");
+
+    // The filter count is decremented on removal, so a new filter gets id 0
+    NS_TEST_ASSERT_MSG_EQ(+rule->Add(f1), 0, "packet filter id should restart at 0");
 }
 
 /**
@@ -1094,4 +1149,6 @@ NrQosRuleClassifierTestSuite::NrQosRuleClassifierTestSuite()
                                                     useIpv6),
                     TestCase::Duration::QUICK);
     }
+
+    AddTestCase(new NrQosRuleRemoveTestCase(), TestCase::Duration::QUICK);
 }
