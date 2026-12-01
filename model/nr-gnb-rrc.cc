@@ -826,21 +826,6 @@ NrUeManager::RecvHandoverRequestAck(NrEpcX2SapUser::HandoverRequestAckParams par
     Ptr<Packet> encodedHandoverCommand = params.rrcContext;
     NrRrcSap::RrcConnectionReconfiguration handoverCommand =
         m_rrc->m_rrcSapUser->DecodeHandoverCommand(encodedHandoverCommand);
-    if (handoverCommand.haveNonCriticalExtension)
-    {
-        // Total number of component carriers =
-        // handoverCommand.nonCriticalExtension.sCellToAddModList.size() + 1 (Primary carrier)
-        if (handoverCommand.nonCriticalExtension.sCellToAddModList.size() + 1 !=
-            m_rrc->m_numberOfComponentCarriers)
-        {
-            // Currently handover is only possible if source and target gNBs have equal number of
-            // component carriers
-            NS_FATAL_ERROR("The source and target gNBs have unequal number of component carriers. "
-                           "Target gNB CCs = "
-                           << handoverCommand.nonCriticalExtension.sCellToAddModList.size() + 1
-                           << " Source gNB CCs = " << m_rrc->m_numberOfComponentCarriers);
-        }
-    }
     m_rrc->m_rrcSapUser->SendRrcConnectionReconfiguration(m_rnti, handoverCommand);
     SwitchToState(HANDOVER_LEAVING);
     NS_ASSERT(handoverCommand.haveMobilityControlInfo);

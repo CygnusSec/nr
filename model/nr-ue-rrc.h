@@ -997,6 +997,8 @@ class NR_EXPORT NrUeRrc : public Object
      * the FDD pairing of secondary carriers.
      */
     std::map<uint32_t, uint32_t> m_rrcBwpPairings;
+    /// 5QIs whose BWP was set from a serving cell's dedicated RRC config
+    std::set<uint8_t> m_rrcMappedQosFlows;
 
     uint16_t m_primaryUlIndex{0};
 
