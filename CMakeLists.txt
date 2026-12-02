@@ -581,6 +581,7 @@ set(test_sources
     test/nr-test-tr36839-handover-failure.cc
     test/nr-test-handover-metrics-guards.cc
     test/nr-test-handover-target-admission.cc
+    test/nr-test-gnb-phy-dormant.cc
     test/nr-test-mib-wait-reselection.cc
     test/nr-test-stray-rrc-request.cc
     test/nr-test-mobility-state-ttt.cc

@@ -393,6 +393,24 @@ class NR_EXPORT NrGnbPhy : public NrPhy
     void SetPrimary();
 
     /**
+     * @brief Put this PHY to sleep, or wake it up
+     *
+     * A dormant PHY keeps counting slots, but neither transmits nor asks the
+     * MAC to schedule them, which saves the cost of a cell nobody can hear
+     * (e.g., a satellite below the horizon of every UE). It must not serve
+     * any UE while dormant.
+     *
+     * @param dormant Whether the PHY is dormant
+     */
+    void SetDormant(bool dormant);
+
+    /**
+     * @brief Whether this PHY is dormant, see SetDormant()
+     * @return true if the PHY is dormant
+     */
+    bool IsDormant() const;
+
+    /**
      * @brief Start the ue Event Loop
      * @param nodeId the UE nodeId
      * @param frame Frame
@@ -981,6 +999,7 @@ class NR_EXPORT NrGnbPhy : public NrPhy
 
     SfnSf m_currentSlot;      //!< The current slot number
     bool m_isPrimary{false};  //!< Is this PHY a primary phy?
+    bool m_dormant{false};    //!< Whether the PHY skips its slots, see SetDormant()
     bool m_pendingMib{false}; //!< Whether MIB transmission is deferred to a DL-capable slot
     bool m_pendingSib{false}; //!< Whether SIB1 transmission is deferred to a DL-capable slot
 

@@ -64,6 +64,7 @@ us a note on ns-developers mailing list.
 - Add static NrPhy::ParsePattern(), the inverse of NrPhy::GetPattern(), to convert a TDD pattern string such as "DL|DL|F|UL|UL" to a vector of LteNrTddSlotType.
 - Add NrSqliteStatsTable, a base class for helpers that store trace rows in an SQLite table. It handles table creation, removal of rows with the same seed and run, row caching and batched insertion.
 - Add ``NrUePhy::AssignStreams()``, which forwards to a new protected virtual ``NrUePhy::DoAssignStreams()``, and call it from ``NrHelper::AssignStreams()``, so that UE PHY subclasses can assign streams to their random variables. The base implementation assigns no streams.
+- Add ``NrGnbPhy::SetDormant()`` and ``NrGnbPhy::IsDormant()``. A dormant gNB PHY keeps counting slots, but neither transmits nor asks the MAC to schedule them. It is meant for cells no UE can hear (e.g., a satellite below the horizon of every UE) and must not serve any UE while dormant.
 
 ### Changed Behavior
 

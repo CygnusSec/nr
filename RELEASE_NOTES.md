@@ -15,6 +15,15 @@ http://www.nsnam.org including tutorials: https://www.nsnam.org/documentation/
 Consult the file CHANGES.md for more detailed information about changed
 API and behavior across releases.
 
+Release NR-v5.4 (under development)
+-----------------------------------
+
+New user-visible features
+-------------------------
+- A gNB PHY can be put to sleep with ``NrGnbPhy::SetDormant()``, which saves the
+  cost of simulating a cell no UE can hear, such as a satellite below the
+  horizon of every UE. Covered by the new ``nr-gnb-phy-dormant`` test suite.
+
 Release NR-v5.3
 ---------------
 
