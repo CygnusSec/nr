@@ -280,3 +280,36 @@ mr-triage:
   interruptible: true
   tags:
     - CTTC
+
+# Pre-release checks: whether the repository is ready to be tagged as a release. The
+# release is the version of doc/source/conf.py and the previous one is the latest release
+# tag. The job checks that version (documentation and tutorial), the row of the release
+# in the compatibility table of README.md, its section in RELEASE_NOTES.md (date and a
+# new DOI) and in CHANGES.md, that the classes, attributes, trace sources and fixed issues
+# of the commits since the previous release are mentioned there, that the new classes are
+# documented in doc/source, and that FEATURES.md follows the new features. See
+# tools/pre-release-checks/pre-release-checks.py. The job log has the result of each
+# check; the job fails if one of them fails. The artifacts linkedin-post.md and
+# release-email.md are drafts of the announcement of the release, made from its release
+# notes, to edit by hand. It only runs when started by hand.
+pre-release-checks:
+  needs:
+    - job: ci-image-lint
+      optional: true
+  stage: code-linting
+  image: $NR_CI_REGISTRY_IMAGE/ci-lint:$NR_CI_IMAGE_TAG
+  rules:
+    - when: manual
+  script:
+    - git fetch -q --tags origin || true
+    - python3 -I tools/pre-release-checks/pre-release-checks.py
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths:
+      - linkedin-post.md
+      - release-email.md
+  variables:
+    GIT_DEPTH: 0
+  timeout: 1h
+  allow_failure: true
