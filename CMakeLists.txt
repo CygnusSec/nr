@@ -688,6 +688,51 @@ if(WIN32)
   )
 endif()
 
+# Random stream resilience check, meant for CI: start the automatically assigned
+# random variable streams of ns-3 at an offset, so that tests and examples that
+# rely on a random variable without an assigned stream change their results. See
+# tools/random-stream-resilience/random-stream-shifter.cc.
+option(
+  NR_RANDOM_STREAM_RESILIENCE
+  "Shift the automatically assigned ns-3 random variable streams"
+  OFF
+)
+if(NR_RANDOM_STREAM_RESILIENCE)
+  # The shifter must be the first object of the core library: with
+  # --allow-multiple-definition the linker keeps the first definition
+  function(nr_shift_random_streams)
+    get_target_property(
+      core_sources
+      ${libcore}
+      SOURCES
+    )
+    set_property(
+      TARGET ${libcore}
+      PROPERTY
+        SOURCES
+        ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/tools/random-stream-resilience/random-stream-shifter.cc
+        ${core_sources}
+    )
+    target_link_options(
+      ${libcore}
+      PRIVATE
+      -Wl,--allow-multiple-definition
+    )
+    message(
+      STATUS "nr: automatically assigned random variable streams are shifted"
+    )
+  endfunction()
+  # The core library may be processed after nr, so wait for the end of the
+  # configuration
+  cmake_language(
+    DEFER
+    DIRECTORY
+    ${PROJECT_SOURCE_DIR}
+    CALL
+    nr_shift_random_streams
+  )
+endif()
+
 # Get path src/nr or contrib/nr
 string(
   REPLACE "${PROJECT_SOURCE_DIR}/"
