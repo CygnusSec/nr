@@ -100,6 +100,7 @@ set(source_files
     model/nr-ch-access-manager.cc
     model/nr-chunk-processor.cc
     model/nr-coexistence-filter.cc
+    model/nr-earth-blockage-filter.cc
     model/nr-common.cc
     model/nr-component-carrier.cc
     model/nr-control-messages.cc
@@ -300,6 +301,7 @@ set(header_files
     model/nr-ch-access-manager.h
     model/nr-chunk-processor.h
     model/nr-coexistence-filter.h
+    model/nr-earth-blockage-filter.h
     model/nr-common.h
     model/nr-component-carrier.h
     model/nr-control-messages.h
@@ -581,6 +583,8 @@ set(test_sources
     test/nr-test-tr36839-handover-failure.cc
     test/nr-test-handover-metrics-guards.cc
     test/nr-test-handover-target-admission.cc
+    test/nr-test-gnb-phy-dormant.cc
+    test/nr-test-earth-blockage.cc
     test/nr-test-mib-wait-reselection.cc
     test/nr-test-stray-rrc-request.cc
     test/nr-test-mobility-state-ttt.cc

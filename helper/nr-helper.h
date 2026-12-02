@@ -11,6 +11,7 @@
 #include "nr-epc-helper.h"
 #include "nr-mac-scheduling-stats.h"
 
+#include "ns3/event-id.h"
 #include "ns3/net-device-container.h"
 #include "ns3/node-container.h"
 #include "ns3/nr-component-carrier.h"
@@ -30,6 +31,7 @@ namespace ns3
 
 class NrUePhy;
 class NrGnbPhy;
+class NrEarthBlockageFilter;
 class SpectrumChannel;
 class NrSpectrumValueHelper;
 class NrGnbMac;
@@ -318,6 +320,28 @@ class NR_EXPORT NrHelper : public Object
      */
     void AttachToClosestGnb(const NetDeviceContainer& ueDevices,
                             const NetDeviceContainer& gnbDevices);
+    /**
+     * @brief Keep dormant the gNBs that no UE can hear
+     *
+     * Every period, a gNB that serves no UE of ueDevices and whose link to
+     * each of them is blocked by the Earth has its PHYs put to sleep with
+     * NrGnbPhy::SetDormant(), and any other gNB has them woken up. It is meant
+     * for non-terrestrial networks, where most satellites are below the
+     * horizon of every UE, together with the NrEarthBlockageFilter of the
+     * spectrum channel (NrChannelHelper::EARTH_BLOCKAGE), which keeps the UEs
+     * from hearing the gNBs that are dormant.
+     *
+     * @param gnbDevices gNB devices to put to sleep and wake up
+     * @param ueDevices UE devices that may hear the gNBs
+     * @param period time between two updates
+     * @param filter filter that tells which links the Earth blocks; when null,
+     * the one of the spectrum channel of the first gNB or, without one, a
+     * filter with the default attributes
+     */
+    void EnableDormantCells(const NetDeviceContainer& gnbDevices,
+                            const NetDeviceContainer& ueDevices,
+                            Time period,
+                            Ptr<NrEarthBlockageFilter> filter = nullptr);
     /**
      * @brief Attach a UE to a particular GNB
      *
@@ -1324,7 +1348,22 @@ class NR_EXPORT NrHelper : public Object
     Ptr<NrEpcHelper> m_nrEpcHelper{nullptr}; //!< Ptr to the EPC helper (optional)
     /// EPC helper of the home network of each UE device, set when the UE is installed
     std::map<Ptr<NetDevice>, Ptr<NrEpcHelper>> m_ueEpcHelpers;
+    /**
+     * @brief Put to sleep the gNBs no UE can hear, wake up the others and
+     * schedule the next update.
+     *
+     * @param gnbDevices gNB devices to put to sleep and wake up
+     * @param ueDevices UE devices that may hear the gNBs
+     * @param period time between two updates
+     * @param filter filter that tells which links the Earth blocks
+     */
+    void UpdateDormantCells(const NetDeviceContainer& gnbDevices,
+                            const NetDeviceContainer& ueDevices,
+                            Time period,
+                            Ptr<NrEarthBlockageFilter> filter);
+
     Ptr<BeamformingHelperBase> m_beamformingHelper{nullptr}; //!< Ptr to the beamforming helper
+    EventId m_dormantCellsEvent; //!< Next update of the dormant gNBs, see EnableDormantCells()
 
     bool m_snrTest{false};
     bool m_fhEnabled{false};

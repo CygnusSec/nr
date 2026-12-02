@@ -12,6 +12,7 @@
 #include "ns3/multi-model-spectrum-channel.h"
 #include "ns3/nr-coexistence-filter.h"
 #include "ns3/nr-csi-rs-filter.h"
+#include "ns3/nr-earth-blockage-filter.h"
 #include "ns3/nr-sidelink-filter.h"
 #include "ns3/nyu-propagation-loss-model.h"
 #include "ns3/nyu-spectrum-propagation-loss-model.h"
@@ -105,11 +106,13 @@ NrChannelHelper::GetTypeId()
                 "installed on the created spectrum channels, which skip the channel computation "
                 "of undesired links to reduce the computational overhead "
                 "(e.g., NrChannelHelper::CSIRS | NrChannelHelper::SIDELINK). "
-                "See nr-csi-rs-filter.h, nr-sidelink-filter.h and nr-coexistence-filter.h for "
-                "details on each filter; SIDELINK discards all UE-to-UE signals and must not be "
-                "used in sidelink scenarios, and COEXISTENCE discards all signals between NR and "
-                "non-NR devices and must not be used in coexistence scenarios. It must be set "
-                "before the spectrum channels are created.",
+                "See nr-csi-rs-filter.h, nr-sidelink-filter.h, nr-coexistence-filter.h and "
+                "nr-earth-blockage-filter.h for details on each filter; SIDELINK discards all "
+                "UE-to-UE signals and must not be used in sidelink scenarios, COEXISTENCE "
+                "discards all signals between NR and non-NR devices and must not be used in "
+                "coexistence scenarios, and EARTH_BLOCKAGE discards the signals of links the "
+                "Earth blocks and needs Earth-centred positions. It must be set before the "
+                "spectrum channels are created.",
                 UintegerValue(Filter::CSIRS),
                 MakeUintegerAccessor(&NrChannelHelper::m_filter),
                 MakeUintegerChecker<uint8_t>());
@@ -417,6 +420,7 @@ NrChannelHelper::AddFilters(Ptr<SpectrumChannel> channel) const
         {Filter::CSIRS, NrCsiRsFilter::GetTypeId()},
         {Filter::SIDELINK, NrSidelinkFilter::GetTypeId()},
         {Filter::COEXISTENCE, NrCoexistenceFilter::GetTypeId()},
+        {Filter::EARTH_BLOCKAGE, NrEarthBlockageFilter::GetTypeId()},
     };
     for (const auto& [flag, tid] : filters)
     {

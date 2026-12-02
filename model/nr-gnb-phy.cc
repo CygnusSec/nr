@@ -777,6 +777,17 @@ NrGnbPhy::StartSlot(const SfnSf& startSlot)
 
     Simulator::Schedule(GetSlotPeriod(), &NrGnbPhy::EndSlot, this);
 
+    if (m_dormant)
+    {
+        // Drop what was scheduled before sleeping, or it would be found again
+        // when the SFN wraps around.
+        if (SlotAllocInfoExists(m_currentSlot))
+        {
+            RetrieveSlotAllocInfo(m_currentSlot);
+        }
+        return;
+    }
+
     // update the current slot allocation; if empty (e.g., at the beginning of simu)
     // then insert a dummy allocation, without anything.
     if (SlotAllocInfoExists(m_currentSlot))
@@ -1733,6 +1744,25 @@ NrGnbPhy::EndVarTti(const std::shared_ptr<DciInfoElementTdma>& lastDci)
     NS_LOG_DEBUG("DCI started at symbol "
                  << static_cast<uint32_t>(lastDci->m_symStart) << " which lasted for "
                  << static_cast<uint32_t>(lastDci->m_numSym) << " symbols finished");
+}
+
+void
+NrGnbPhy::SetDormant(bool dormant)
+{
+    NS_LOG_FUNCTION(this << dormant);
+    if (dormant && !m_dormant)
+    {
+        // Control messages queued for the slots ahead, which a dormant PHY
+        // does not send.
+        InitializeMessageList();
+    }
+    m_dormant = dormant;
+}
+
+bool
+NrGnbPhy::IsDormant() const
+{
+    return m_dormant;
 }
 
 void

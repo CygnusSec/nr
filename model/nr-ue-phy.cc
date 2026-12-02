@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <limits>
 
 namespace ns3
 {
@@ -1081,6 +1082,20 @@ NrUePhy::DlCtrl(const std::shared_ptr<DciInfoElementTdma>& dci)
         m_tryToPerformLbt = true;
     }
 
+    // A frame without any DL control of the serving cell, which broadcasts
+    // several times per frame: the downlink cannot be decoded, and the radio
+    // link monitoring counts the subframes of that frame as below Qout.
+    const Time frame = MilliSeconds(10);
+    if (m_isConnected && m_enableRlfDetection && Simulator::Now() - m_lastDlCtrlSinrTime >= frame)
+    {
+        m_lastDlCtrlSinrTime = Simulator::Now();
+        const uint8_t subframesPerFrame = 10;
+        for (uint8_t subframe = 0; subframe < subframesPerFrame; ++subframe)
+        {
+            RlfDetection(-std::numeric_limits<double>::infinity());
+        }
+    }
+
     m_spectrumPhy->AddExpectedDlCtrlEnd(Simulator::Now() + varTtiDuration);
 
     return varTtiDuration;
@@ -1828,6 +1843,7 @@ NrUePhy::ReportDlCtrlSinr(const SpectrumValue& sinr)
 
     NS_ASSERT(rbUsed);
     m_ctrlSinrForRlf = sinr;
+    m_lastDlCtrlSinrTime = Simulator::Now();
     m_dlCtrlSinrTrace(GetCellId(), m_rnti, sinrSum / rbUsed, GetBwpId());
 
     // trigger RLF detection only when UE has an active RRC connection
@@ -2020,6 +2036,7 @@ NrUePhy::InitializeRlfParams()
     m_sinrDbFrame = 0;
     m_numOfFrames = 0;
     m_downlinkInSync = true;
+    m_lastDlCtrlSinrTime = Simulator::Now();
 }
 
 void

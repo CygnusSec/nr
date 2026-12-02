@@ -15,6 +15,32 @@ http://www.nsnam.org including tutorials: https://www.nsnam.org/documentation/
 Consult the file CHANGES.md for more detailed information about changed
 API and behavior across releases.
 
+Release NR-v5.4 (under development)
+-----------------------------------
+
+New user-visible features
+-------------------------
+- A gNB PHY can be put to sleep with ``NrGnbPhy::SetDormant()``, which saves the
+  cost of simulating a cell no UE can hear, such as a satellite below the
+  horizon of every UE. Covered by the new ``nr-gnb-phy-dormant`` test suite.
+- Added ``NrEarthBlockageFilter``, a spectrum transmit filter for
+  non-terrestrial networks that discards the signals of the links blocked by the
+  Earth: those whose line of sight passes through it and those to a satellite
+  below a minimum elevation angle. It is enabled through
+  ``NrChannelHelper::AddFilters`` with ``NrChannelHelper::EARTH_BLOCKAGE`` and
+  needs Earth-centred positions. ``NrHelper::EnableDormantCells()`` uses it to
+  keep dormant the gNBs that no UE can hear. Covered by the new
+  ``nr-earth-blockage`` test suite.
+
+Bugs fixed
+----------
+- Fixed a connected UE never getting out of sync, and never declaring a radio
+  link failure, when its serving cell stopped transmitting (e.g., a dormant gNB,
+  or a satellite hidden by the Earth): its radio link monitoring only ran on the
+  downlink control it received. A frame without any downlink control of the
+  serving cell is counted as a frame that cannot be decoded. Covered by the
+  ``nr-gnb-phy-dormant`` test suite.
+
 Release NR-v5.3
 ---------------
 
