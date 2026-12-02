@@ -32,6 +32,15 @@ New user-visible features
   keep dormant the gNBs that no UE can hear. Covered by the new
   ``nr-earth-blockage`` test suite.
 
+Bugs fixed
+----------
+- Fixed a connected UE never getting out of sync, and never declaring a radio
+  link failure, when its serving cell stopped transmitting (e.g., a dormant gNB,
+  or a satellite hidden by the Earth): its radio link monitoring only ran on the
+  downlink control it received. A frame without any downlink control of the
+  serving cell is counted as a frame that cannot be decoded. Covered by the
+  ``nr-gnb-phy-dormant`` test suite.
+
 Release NR-v5.3
 ---------------
 

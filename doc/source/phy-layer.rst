@@ -1382,8 +1382,11 @@ block error rate (BLER) of a hypothetical PDCCH transmission taking into account
 the PCFICH errors [R4-081920]_. Once, the UE is unable to decode
 20 consecutive frames, i.e., the Qout evaluation period (200ms) is reached, an
 out-of-sync indication is sent to the UE RRC layer (see ``NrUeRrc::DoNotifyOutOfSync``).
-Else, the counter for the unsuccessfully decoded frames is reset to zero. At the
-``NrUeRrc``, when the number of consecutive out-of-sync indications matches with the
+Else, the counter for the unsuccessfully decoded frames is reset to zero. A frame
+(10 ms) without any downlink control of the serving cell, e.g., from a dormant gNB
+(``NrGnbPhy::SetDormant``) or from a satellite hidden by the Earth, is counted as a frame
+that cannot be decoded.
+At the ``NrUeRrc``, when the number of consecutive out-of-sync indications matches with the
 value of N310 parameter, the T310 timer is started and NrUePhy is notified to start
 measuring for in-sync indications (see ``NrUePhy::DoStartInSyncDetection``). We note
 that, the UE RRC state is not changed till the expiration of T310 timer. If the

@@ -68,6 +68,7 @@ us a note on ns-developers mailing list.
 - Add ``NrEarthBlockageFilter``, a spectrum transmit filter that discards the signals of the links blocked by the Earth (line of sight through the Earth, or a non-terrestrial node below the ``MinElevation`` angle), installed with the new ``NrChannelHelper::EARTH_BLOCKAGE`` value of the ``AddFilters`` attribute, and ``NrHelper::EnableDormantCells()``, which periodically puts to sleep the gNBs whose link to every UE is blocked and wakes up the others.
 
 ### Changed Behavior
+- A connected UE that receives no downlink control of its serving cell for a frame (10 ms) counts that frame as one that cannot be decoded in its radio link monitoring, so that it gets out of sync and, if T310 expires, declares a radio link failure when its cell stops transmitting. Only the SINR of the downlink control that was received was evaluated, so such a UE stayed connected forever.
 
 ## Changes from NR-v5.2 to v5.3
 

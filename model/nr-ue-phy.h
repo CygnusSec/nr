@@ -1188,6 +1188,8 @@ class NR_EXPORT NrUePhy : public NrPhy
     double m_sinrDbFrame;           ///< the average SINR per radio frame
     SpectrumValue m_ctrlSinrForRlf; ///< the CTRL SINR used for RLF detection
     bool m_enableRlfDetection;      ///< Flag to enable/disable RLF detection
+    Time m_lastDlCtrlSinrTime;      ///< Time of the last DL control SINR, or of the last frame
+                                    ///< counted without one
     uint8_t m_csiFeedbackType;      ///< CSI feedback type configured by NrHelper
 };
 

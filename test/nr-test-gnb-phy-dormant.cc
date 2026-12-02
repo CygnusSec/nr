@@ -9,7 +9,9 @@
  * @brief Test suite `nr-gnb-phy-dormant`: a gNB PHY put to sleep with NrGnbPhy::SetDormant()
  * transmits no slot while dormant, keeps counting slots, and transmits again once woken up. A
  * UE connected to a gNB put to sleep and woken up several times stays connected and receives
- * its downlink data whenever the gNB is awake.
+ * its downlink data whenever the gNB is awake. A UE that gets out of sync while its gNB sleeps
+ * stays connected if the gNB wakes up before T310 expires; otherwise it declares a radio link
+ * failure, searches for a cell and connects to the gNB again once it is awake.
  */
 
 #include "ns3/core-module.h"
@@ -151,8 +153,29 @@ class NrGnbPhyDormantServingTestCase : public TestCase
      */
     NrGnbPhyDormantServingTestCase(bool useIdealRrc);
 
-  private:
+  protected:
+    /**
+     * Constructor.
+     *
+     * @param name the test case name
+     * @param useIdealRrc whether to use the ideal RRC protocol
+     */
+    NrGnbPhyDormantServingTestCase(const std::string& name, bool useIdealRrc);
+
     void DoRun() override;
+
+    /**
+     * Build the scenario: a gNB and a UE attached to it, 100 m away, with a downlink UDP
+     * flow of 100 bytes every 5 ms.
+     */
+    void CreateScenario();
+
+    /**
+     * Run the simulation and restore the global state.
+     *
+     * @param stopTime the simulation stop time
+     */
+    void RunScenario(Time stopTime);
 
     /**
      * Put the gNB PHY to sleep or wake it up, and note the bytes received so far.
@@ -184,19 +207,26 @@ class NrGnbPhyDormantServingTestCase : public TestCase
      */
     void RadioLinkFailure(uint64_t imsi, uint16_t cellId, uint16_t rnti);
 
-    bool m_useIdealRrc;              ///< whether to use the ideal RRC protocol
-    Ptr<NrGnbPhy> m_gnbPhy;          ///< the gNB PHY
-    Ptr<NrUeRrc> m_ueRrc;            ///< the RRC of the UE
-    Ptr<PacketSink> m_dlSink;        ///< the downlink sink of the UE
-    uint64_t m_rxAtChange{0};        ///< bytes received when the PHY last slept or woke up
+    bool m_useIdealRrc;                       ///< whether to use the ideal RRC protocol
+    Ptr<NrHelper> m_nrHelper;                 ///< the NR helper
+    Ptr<NrPointToPointEpcHelper> m_epcHelper; ///< the core network helper
+    Ptr<NrGnbPhy> m_gnbPhy;                   ///< the gNB PHY
+    Ptr<NrUeRrc> m_ueRrc;                     ///< the RRC of the UE
+    Ptr<PacketSink> m_dlSink;                 ///< the downlink sink of the UE
+    uint64_t m_rxAtChange{0};                 ///< bytes received when the PHY last slept or woke up
     uint64_t m_rxAtSilence{0};       ///< bytes received once the dormant PHY finished its slots
     uint16_t m_rnti{0};              ///< RNTI of the UE before the gNB first sleeps
     uint32_t m_radioLinkFailures{0}; ///< number of radio link failures of the UE
 };
 
 NrGnbPhyDormantServingTestCase::NrGnbPhyDormantServingTestCase(bool useIdealRrc)
-    : TestCase(std::string("UE served by a gNB that sleeps and wakes up, ") +
-               (useIdealRrc ? "ideal RRC" : "real RRC")),
+    : NrGnbPhyDormantServingTestCase("UE served by a gNB that sleeps and wakes up", useIdealRrc)
+{
+}
+
+NrGnbPhyDormantServingTestCase::NrGnbPhyDormantServingTestCase(const std::string& name,
+                                                               bool useIdealRrc)
+    : TestCase(name + (useIdealRrc ? ", ideal RRC" : ", real RRC")),
       m_useIdealRrc(useIdealRrc)
 {
 }
@@ -250,16 +280,16 @@ NrGnbPhyDormantServingTestCase::CheckServed(uint64_t minBytes)
 }
 
 void
-NrGnbPhyDormantServingTestCase::DoRun()
+NrGnbPhyDormantServingTestCase::CreateScenario()
 {
     Config::SetDefault("ns3::NrUePhy::EnableUplinkPowerControl", BooleanValue(false));
 
-    Ptr<NrHelper> nrHelper = CreateObject<NrHelper>();
-    Ptr<NrPointToPointEpcHelper> epcHelper = CreateObject<NrPointToPointEpcHelper>();
-    nrHelper->SetEpcHelper(epcHelper);
-    nrHelper->SetAttribute("UseIdealRrc", BooleanValue(m_useIdealRrc));
-    nrHelper->SetUeAntennaTypeId(IsotropicAntennaModel::GetTypeId().GetName());
-    nrHelper->SetGnbAntennaTypeId(IsotropicAntennaModel::GetTypeId().GetName());
+    m_nrHelper = CreateObject<NrHelper>();
+    m_epcHelper = CreateObject<NrPointToPointEpcHelper>();
+    m_nrHelper->SetEpcHelper(m_epcHelper);
+    m_nrHelper->SetAttribute("UseIdealRrc", BooleanValue(m_useIdealRrc));
+    m_nrHelper->SetUeAntennaTypeId(IsotropicAntennaModel::GetTypeId().GetName());
+    m_nrHelper->SetGnbAntennaTypeId(IsotropicAntennaModel::GetTypeId().GetName());
     Ptr<NrChannelHelper> channelHelper = CreateObject<NrChannelHelper>();
     channelHelper->ConfigurePropagationFactory(FriisPropagationLossModel::GetTypeId());
 
@@ -281,9 +311,9 @@ NrGnbPhyDormantServingTestCase::DoRun()
     OperationBandInfo band = ccBwpCreator.CreateOperationBandContiguousCc(bandConf);
     channelHelper->AssignChannelsToBands({band});
     BandwidthPartInfoPtrVector allBwps = CcBwpCreator::GetAllBwps({band});
-    NetDeviceContainer gnbDevices = nrHelper->InstallGnbDevice(gnbNodes, allBwps);
-    NetDeviceContainer ueDevices = nrHelper->InstallUeDevice(ueNodes, allBwps);
-    nrHelper->AssignStreams({.gnbDevs = gnbDevices, .ueDevs = ueDevices});
+    NetDeviceContainer gnbDevices = m_nrHelper->InstallGnbDevice(gnbNodes, allBwps);
+    NetDeviceContainer ueDevices = m_nrHelper->InstallUeDevice(ueNodes, allBwps);
+    m_nrHelper->AssignStreams({.gnbDevs = gnbDevices, .ueDevs = ueDevices});
     m_gnbPhy = NrHelper::GetGnbPhy(gnbDevices.Get(0), 0);
     m_ueRrc = ueDevices.Get(0)->GetObject<NrUeNetDevice>()->GetRrc();
     m_ueRrc->TraceConnectWithoutContext(
@@ -298,7 +328,7 @@ NrGnbPhyDormantServingTestCase::DoRun()
     PointToPointHelper p2ph;
     p2ph.SetDeviceAttribute("DataRate", DataRateValue(DataRate("100Gb/s")));
     p2ph.SetChannelAttribute("Delay", TimeValue(MilliSeconds(1)));
-    NetDeviceContainer internetDevices = p2ph.Install(epcHelper->GetPgwNode(), remoteHost);
+    NetDeviceContainer internetDevices = p2ph.Install(m_epcHelper->GetPgwNode(), remoteHost);
     Ipv4AddressHelper ipv4h;
     ipv4h.SetBase("1.0.0.0", "255.0.0.0");
     ipv4h.Assign(internetDevices);
@@ -306,8 +336,8 @@ NrGnbPhyDormantServingTestCase::DoRun()
     ipv4RoutingHelper.GetStaticRouting(remoteHost->GetObject<Ipv4>())
         ->AddNetworkRouteTo(Ipv4Address("7.0.0.0"), Ipv4Mask("255.0.0.0"), 1);
     internet.Install(ueNodes);
-    Ipv4InterfaceContainer ueIpIfaces = epcHelper->AssignUeIpv4Address(ueDevices);
-    nrHelper->AttachToGnb(ueDevices.Get(0), gnbDevices.Get(0));
+    Ipv4InterfaceContainer ueIpIfaces = m_epcHelper->AssignUeIpv4Address(ueDevices);
+    m_nrHelper->AttachToGnb(ueDevices.Get(0), gnbDevices.Get(0));
 
     uint16_t dlPort = 10000;
     UdpClientHelper dlClientHelper(ueIpIfaces.GetAddress(0), dlPort);
@@ -321,6 +351,26 @@ NrGnbPhyDormantServingTestCase::DoRun()
     m_dlSink = sinkApps.Get(0)->GetObject<PacketSink>();
     clientApps.Start(MilliSeconds(50));
     sinkApps.Start(MilliSeconds(40));
+}
+
+void
+NrGnbPhyDormantServingTestCase::RunScenario(Time stopTime)
+{
+    Simulator::Stop(stopTime);
+    Simulator::Run();
+    Simulator::Destroy();
+    m_gnbPhy = nullptr;
+    m_ueRrc = nullptr;
+    m_dlSink = nullptr;
+    m_nrHelper = nullptr;
+    m_epcHelper = nullptr;
+    Config::Reset();
+}
+
+void
+NrGnbPhyDormantServingTestCase::DoRun()
+{
+    CreateScenario();
 
     // Awake until 300 ms, then three times dormant for 100 ms and awake for 200 ms
     Simulator::Schedule(MilliSeconds(100), [this]() { m_rxAtChange = m_dlSink->GetTotalRx(); });
@@ -348,13 +398,157 @@ NrGnbPhyDormantServingTestCase::DoRun()
                             5500);
     }
 
-    Simulator::Stop(MilliSeconds(1200));
-    Simulator::Run();
-    Simulator::Destroy();
-    m_gnbPhy = nullptr;
-    m_ueRrc = nullptr;
-    m_dlSink = nullptr;
-    Config::Reset();
+    RunScenario(MilliSeconds(1200));
+}
+
+/**
+ * @ingroup nr-test
+ *
+ * @brief A UE that gets out of sync while its gNB sleeps, with T310 of 300 ms.
+ *
+ * The UE gets no downlink control from the dormant gNB, so it is out of sync and starts T310.
+ * With a sleep of 150 ms the gNB is awake before T310 expires: the UE gets in sync and stays
+ * connected. With a sleep of 1 s, T310 expires: the UE declares a radio link failure and
+ * searches for a cell until the gNB is awake, then connects to it again.
+ */
+class NrGnbPhyDormantRlfTestCase : public NrGnbPhyDormantServingTestCase
+{
+  public:
+    /**
+     * Constructor.
+     *
+     * @param useIdealRrc whether to use the ideal RRC protocol
+     * @param sleep how long the gNB sleeps
+     * @param expectRlf whether the UE is expected to declare a radio link failure
+     */
+    NrGnbPhyDormantRlfTestCase(bool useIdealRrc, Time sleep, bool expectRlf);
+
+  private:
+    void DoRun() override;
+
+    /**
+     * Check the UE just before the gNB is woken up: out of sync, and either still connected
+     * or searching for a cell after a radio link failure.
+     */
+    void CheckBeforeWakeUp();
+
+    /**
+     * Check the UE 700 ms after the gNB was woken up: connected and receiving data, as before
+     * the sleep or after connecting again.
+     */
+    void CheckAfterWakeUp();
+
+    /**
+     * Count the indications of the UE PHY (trace sink of NrUeRrc::PhySyncDetection).
+     *
+     * @param imsi the IMSI of the UE
+     * @param rnti the RNTI of the UE
+     * @param cellId the cell of the UE
+     * @param type the indication
+     * @param count the number of consecutive indications
+     */
+    void PhySyncDetection(uint64_t imsi,
+                          uint16_t rnti,
+                          uint16_t cellId,
+                          std::string type,
+                          uint8_t count);
+
+    Time m_sleep;            ///< how long the gNB sleeps
+    bool m_expectRlf;        ///< whether a radio link failure is expected
+    uint32_t m_outOfSync{0}; ///< number of out-of-sync indications
+    uint32_t m_inSync{0};    ///< number of in-sync indications
+};
+
+NrGnbPhyDormantRlfTestCase::NrGnbPhyDormantRlfTestCase(bool useIdealRrc, Time sleep, bool expectRlf)
+    : NrGnbPhyDormantServingTestCase("UE out of sync while its gNB sleeps for " +
+                                         std::to_string(sleep.GetMilliSeconds()) + " ms",
+                                     useIdealRrc),
+      m_sleep(sleep),
+      m_expectRlf(expectRlf)
+{
+}
+
+void
+NrGnbPhyDormantRlfTestCase::PhySyncDetection(uint64_t /* imsi */,
+                                             uint16_t /* rnti */,
+                                             uint16_t /* cellId */,
+                                             std::string type,
+                                             uint8_t /* count */)
+{
+    if (type == "Notify out of sync")
+    {
+        ++m_outOfSync;
+    }
+    else if (type == "Notify in sync")
+    {
+        ++m_inSync;
+    }
+}
+
+void
+NrGnbPhyDormantRlfTestCase::CheckBeforeWakeUp()
+{
+    NS_TEST_ASSERT_MSG_GT_OR_EQ(m_outOfSync, 1, "UE not out of sync while its gNB sleeps");
+    NS_TEST_ASSERT_MSG_EQ(m_radioLinkFailures,
+                          (m_expectRlf ? 1 : 0),
+                          "unexpected number of radio link failures while the gNB sleeps");
+    NS_TEST_ASSERT_MSG_EQ(m_ueRrc->GetState(),
+                          (m_expectRlf ? NrUeRrc::IDLE_CELL_SEARCH : NrUeRrc::CONNECTED_NORMALLY),
+                          "unexpected state of the UE while the gNB sleeps");
+}
+
+void
+NrGnbPhyDormantRlfTestCase::CheckAfterWakeUp()
+{
+    NS_TEST_ASSERT_MSG_EQ(m_ueRrc->GetState(),
+                          NrUeRrc::CONNECTED_NORMALLY,
+                          "UE not connected after its gNB woke up");
+    NS_TEST_ASSERT_MSG_EQ(m_radioLinkFailures,
+                          (m_expectRlf ? 1 : 0),
+                          "unexpected number of radio link failures");
+    if (!m_expectRlf)
+    {
+        NS_TEST_ASSERT_MSG_GT_OR_EQ(m_inSync, 1, "UE not in sync after its gNB woke up");
+        NS_TEST_ASSERT_MSG_EQ(m_ueRrc->GetRnti(), m_rnti, "UE connected again");
+    }
+    // Of the 14000 bytes sent in the 700 ms since the gNB woke up, less the
+    // time a UE whose radio link failed takes to find the cell and connect
+    NS_TEST_ASSERT_MSG_GT_OR_EQ(m_dlSink->GetTotalRx() - m_rxAtChange,
+                                8000,
+                                "downlink data not flowing after the gNB woke up");
+}
+
+void
+NrGnbPhyDormantRlfTestCase::DoRun()
+{
+    // One out-of-sync indication, after 20 DL control occasions without
+    // signal, starts T310; one in-sync indication, after 10 with it, stops it
+    Config::SetDefault("ns3::NrUePhy::NumQoutEvalSf", UintegerValue(20));
+    Config::SetDefault("ns3::NrUePhy::NumQinEvalSf", UintegerValue(10));
+    Config::SetDefault("ns3::NrUeRrc::N310", UintegerValue(1));
+    Config::SetDefault("ns3::NrUeRrc::N311", UintegerValue(1));
+    Config::SetDefault("ns3::NrUeRrc::T310", TimeValue(MilliSeconds(300)));
+    CreateScenario();
+    m_ueRrc->TraceConnectWithoutContext(
+        "PhySyncDetection",
+        MakeCallback(&NrGnbPhyDormantRlfTestCase::PhySyncDetection, this));
+
+    Simulator::Schedule(MilliSeconds(100), [this]() { m_rxAtChange = m_dlSink->GetTotalRx(); });
+    Simulator::Schedule(MilliSeconds(299), [this]() {
+        m_rnti = m_ueRrc->GetRnti();
+        CheckServed(3500);
+    });
+    const Time start = MilliSeconds(300);
+    Simulator::Schedule(start, &NrGnbPhyDormantRlfTestCase::SetDormant, this, true);
+    Simulator::Schedule(start + m_sleep - MilliSeconds(1),
+                        &NrGnbPhyDormantRlfTestCase::CheckBeforeWakeUp,
+                        this);
+    Simulator::Schedule(start + m_sleep, &NrGnbPhyDormantRlfTestCase::SetDormant, this, false);
+    Simulator::Schedule(start + m_sleep + MilliSeconds(700),
+                        &NrGnbPhyDormantRlfTestCase::CheckAfterWakeUp,
+                        this);
+
+    RunScenario(start + m_sleep + MilliSeconds(710));
 }
 
 /**
@@ -374,6 +568,13 @@ NrGnbPhyDormantTestSuite::NrGnbPhyDormantTestSuite()
     AddTestCase(new NrGnbPhyDormantTestCase(), Duration::QUICK);
     AddTestCase(new NrGnbPhyDormantServingTestCase(true), Duration::QUICK);
     AddTestCase(new NrGnbPhyDormantServingTestCase(false), Duration::QUICK);
+    for (bool useIdealRrc : {true, false})
+    {
+        AddTestCase(new NrGnbPhyDormantRlfTestCase(useIdealRrc, MilliSeconds(150), false),
+                    Duration::QUICK);
+        AddTestCase(new NrGnbPhyDormantRlfTestCase(useIdealRrc, MilliSeconds(1000), true),
+                    Duration::QUICK);
+    }
 }
 
 /**
