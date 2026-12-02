@@ -1678,6 +1678,19 @@ NrUeRrc::DoRecvRrcConnectionReconfiguration(NrRrcSap::RrcConnectionReconfigurati
             // completes; the entries are of no use meanwhile, as they are not evaluated.
             m_attemptCondReconfig = false;
             ClearVarConditionalReconfig();
+            // daps-Config of the DRBs (TS 38.331 clause 5.3.5.5.2). The source connection is not
+            // kept for them yet.
+            m_dapsConfiguredDrbs.clear();
+            if (msg.haveRadioResourceConfigDedicated)
+            {
+                for (const auto& drb : msg.radioResourceConfigDedicated.drbToAddModList)
+                {
+                    if (drb.dapsHandover)
+                    {
+                        m_dapsConfiguredDrbs.insert(drb.drbIdentity);
+                    }
+                }
+            }
             // RRC connection reconfiguration completed will be sent
             // after handover is complete
         }
@@ -3031,6 +3044,12 @@ bool
 NrUeRrc::IsAttemptCondReconfigConfigured() const
 {
     return m_attemptCondReconfig;
+}
+
+std::set<uint8_t>
+NrUeRrc::GetDapsConfiguredDrbs() const
+{
+    return m_dapsConfiguredDrbs;
 }
 
 void

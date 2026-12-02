@@ -742,6 +742,19 @@ NrUeManager::ScheduleRrcConnectionReconfiguration()
     }
 }
 
+void
+NrUeManager::SetDapsBearers(const std::set<uint8_t>& drbIds)
+{
+    NS_LOG_FUNCTION(this << drbIds.size());
+    m_dapsDrbs = drbIds;
+}
+
+std::set<uint8_t>
+NrUeManager::GetDapsBearers() const
+{
+    return m_dapsDrbs;
+}
+
 NrEpcXnSapProvider::HandoverRequestParams
 NrUeManager::BuildHandoverRequest(uint16_t cellId)
 {
@@ -818,6 +831,18 @@ NrUeManager::PrepareHandover(uint16_t cellId)
         // Inter-gNB aka Xn handover
         NS_LOG_DEBUG("Inter-gNB handover (i.e., Xn) for cellId " << cellId);
         NrEpcXnSapProvider::HandoverRequestParams params = BuildHandoverRequest(cellId);
+        m_dapsDrbs.clear();
+        if (m_rrc->m_dapsHandover)
+        {
+            // DAPS Request Information (TS 38.423 clause 9.2.1.33) for every DRB that has a
+            // PDCP entity (RLC AM or RLC UM)
+            for (auto& bearer : params.bearers)
+            {
+                auto drbIt = m_drbMap.find(nr::Qfi2Drbid(bearer.erabId));
+                bearer.dapsRequest = drbIt != m_drbMap.end() && drbIt->second->m_pdcp &&
+                                     m_rrc->m_dapsExcludedDrbs.count(drbIt->first) == 0;
+            }
+        }
 
         NS_LOG_LOGIC("oldGnbUeXnapId = " << params.oldGnbUeXnapId);
         NS_LOG_LOGIC("sourceCellId = " << params.sourceCellId);
@@ -924,6 +949,16 @@ NrUeManager::RecvHandoverRequestAck(NrEpcXnSapUser::HandoverRequestAckParams par
     // Set the target cell ID and the RNTI so that handover cancel message can be sent if required
     m_targetXnapId = params.newGnbUeXnapId;
     m_targetCellId = params.targetCellId;
+
+    // DAPS Response Information (TS 38.423 clause 9.2.1.34): the DRBs the target accepted
+    m_dapsDrbs.clear();
+    for (const auto& bearer : params.admittedBearers)
+    {
+        if (bearer.dapsAccepted)
+        {
+            m_dapsDrbs.insert(nr::Qfi2Drbid(bearer.erabId));
+        }
+    }
 
     NrEpcXnSapProvider::SnStatusTransferParams sst;
     sst.oldGnbUeXnapId = params.oldGnbUeXnapId;
@@ -2698,6 +2733,18 @@ NrGnbRrc::GetTypeId()
                           MakeIntegerChecker<int16_t>(nr::MIN_NO_CC, nr::MAX_NO_CC))
 
             // Handover related attributes
+            .AddAttribute("DapsHandover",
+                          "Negotiate DAPS (Dual Active Protocol Stack) handover (TS 38.300 clause "
+                          "9.2.3.2) for the data radio bearers. As the source of a handover the "
+                          "gNB requests DAPS for every DRB that has a PDCP entity (DAPS Request "
+                          "Information in the HANDOVER REQUEST); as the target it accepts the "
+                          "requests (DAPS Response Information) and signals daps-Config for the "
+                          "accepted DRBs in the handover command. Only this preparation is "
+                          "modelled: the UE and the source gNB then perform the handover as "
+                          "without DAPS, releasing the source connection at once.",
+                          BooleanValue(false),
+                          MakeBooleanAccessor(&NrGnbRrc::m_dapsHandover),
+                          MakeBooleanChecker())
             .AddAttribute("AdmitHandoverRequest",
                           "Whether to admit an Xn handover request from another eNB",
                           BooleanValue(true),
@@ -3613,6 +3660,13 @@ NrGnbRrc::HandoverLeavingTimeout(uint16_t rnti)
 }
 
 void
+NrGnbRrc::SetDapsExcludedDrbs(const std::set<uint8_t>& drbIds)
+{
+    NS_LOG_FUNCTION(this << drbIds.size());
+    m_dapsExcludedDrbs = drbIds;
+}
+
+void
 NrGnbRrc::SendHandoverRequest(uint16_t rnti, uint16_t cellId)
 {
     NS_LOG_FUNCTION(this << rnti << cellId);
@@ -3918,6 +3972,7 @@ NrGnbRrc::DoRecvHandoverRequest(NrEpcXnSapUser::HandoverRequestParams req)
         ackParams.choRequestedTargetCellId = req.targetCellId;
     }
 
+    std::set<uint8_t> dapsDrbs;
     for (auto it = req.bearers.begin(); it != req.bearers.end(); ++it)
     {
         ueManager->SetupDataRadioBearer(it->erabLevelQosParameters,
@@ -3926,11 +3981,26 @@ NrGnbRrc::DoRecvHandoverRequest(NrEpcXnSapUser::HandoverRequestParams req)
                                         it->transportLayerAddress);
         NrEpcXnSap::ErabAdmittedItem i;
         i.erabId = it->erabId;
+        // DAPS Response Information (TS 38.423 clauses 8.2.1.2 and 9.2.1.34): a requested DAPS
+        // handover is accepted if this gNB supports it and the DRB has a PDCP entity (never
+        // for a conditional handover candidate, TS 38.300 clause 9.2.3.4.2, NOTE 1a)
+        i.dapsAccepted = it->dapsRequest && m_dapsHandover && !req.haveChoInformationRequest &&
+                         GetRlcType(it->erabLevelQosParameters) != NrRlcSm::GetTypeId();
+        if (i.dapsAccepted)
+        {
+            dapsDrbs.insert(nr::Qfi2Drbid(it->erabId));
+        }
         ackParams.admittedBearers.push_back(i);
     }
+    ueManager->SetDapsBearers(dapsDrbs);
 
     NrRrcSap::RrcConnectionReconfiguration handoverCommand =
         ueManager->GetRrcConnectionReconfigurationForHandover(componentCarrierId);
+    // daps-Config of the accepted DRBs (TS 38.331 clause 6.3.2)
+    for (auto& drb : handoverCommand.radioResourceConfigDedicated.drbToAddModList)
+    {
+        drb.dapsHandover = dapsDrbs.count(drb.drbIdentity) > 0;
+    }
 
     handoverCommand.mobilityControlInfo.newUeIdentity = rnti;
     handoverCommand.mobilityControlInfo.haveRachConfigDedicated = true;

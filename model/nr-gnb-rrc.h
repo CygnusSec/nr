@@ -554,6 +554,20 @@ class NR_EXPORT NrUeManager : public Object
     bool IsChoTarget() const;
 
     /**
+     * Set the DRBs for which a DAPS handover applies in the handover in progress: on the
+     * target, the DRBs whose DAPS request it accepted; on the source, the DRBs that the target
+     * accepted (DAPS Response Information, TS 38.423 clause 9.2.1.34).
+     *
+     * @param drbIds the identities of the DRBs configured with DAPS
+     */
+    void SetDapsBearers(const std::set<uint8_t>& drbIds);
+
+    /**
+     * @return the DRBs of this UE that are configured with DAPS in the handover in progress
+     */
+    std::set<uint8_t> GetDapsBearers() const;
+
+    /**
      * @brief Starts the handover joining timer for the UE.
      * This method schedules the handover joining timeout event if the UE is in the HANDOVER_JOINING
      * state. The timer is set to expire after the duration specified by
@@ -763,6 +777,7 @@ class NR_EXPORT NrUeManager : public Object
     bool m_choAttemptCondReconfig{false}; ///< CHO source: attemptCondReconfig is configured
     bool m_choTarget{false};              ///< CHO target: prepared as a candidate
     EventId m_choValidityTimeout; ///< CHO target: end of the validity of the prepared candidate
+    std::set<uint8_t> m_dapsDrbs; ///< DRBs configured with DAPS in the handover in progress
 
     /**
      * The `StateTransition` trace source. Fired upon every UE state transition
@@ -1337,6 +1352,17 @@ class NR_EXPORT NrGnbRrc : public Object
      * @param cellId the ID of the target gNB
      */
     void SendHandoverRequest(uint16_t rnti, uint16_t cellId);
+
+    /**
+     * @brief Set the DRBs for which this gNB, as the source of a handover, requests no DAPS
+     * handover although its DapsHandover attribute is set.
+     *
+     * The source may request a DAPS handover for one or more DRBs (TS 38.300 clause
+     * 9.2.3.2.1, step 3). The other DRBs are handed over without DAPS.
+     *
+     * @param drbIds the identities of the DRBs without DAPS
+     */
+    void SetDapsExcludedDrbs(const std::set<uint8_t>& drbIds);
 
     /**
      *  @brief This function acts as an interface to trigger Release indication messages towards gNB
@@ -2153,6 +2179,9 @@ class NR_EXPORT NrGnbRrc : public Object
      * request from another gNB.
      */
     bool m_admitHandoverRequest;
+    /// The `DapsHandover` attribute: request and accept DAPS for the DRBs in a handover
+    bool m_dapsHandover{false};
+    std::set<uint8_t> m_dapsExcludedDrbs; ///< DRBs for which no DAPS handover is requested
     /**
      * The `AdmitRrcConnectionRequest` attribute. Whether to admit a connection
      * request from a UE.

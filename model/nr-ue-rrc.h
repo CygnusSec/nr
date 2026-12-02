@@ -332,6 +332,13 @@ class NR_EXPORT NrUeRrc : public Object
     bool IsAttemptCondReconfigConfigured() const;
 
     /**
+     * @return the DRBs for which the last handover command carried daps-Config (TS 38.331
+     * clause 6.3.2). The UE does not keep the source connection for them yet: they are handed
+     * over as the other DRBs.
+     */
+    std::set<uint8_t> GetDapsConfiguredDrbs() const;
+
+    /**
      *
      *
      * @param val true if RLC SM is to be used, false if RLC UM/AM are to be used
@@ -1365,7 +1372,8 @@ class NR_EXPORT NrUeRrc : public Object
 
     /// VarConditionalReconfig: the stored conditional reconfigurations, by condReconfigId
     std::map<uint8_t, CondReconfigEntry> m_varConditionalReconfig;
-    bool m_attemptCondReconfig{false}; ///< attemptCondReconfig is configured
+    bool m_attemptCondReconfig{false};      ///< attemptCondReconfig is configured
+    std::set<uint8_t> m_dapsConfiguredDrbs; ///< DRBs with daps-Config in the last handover command
 
     /**
      * @brief Cell<->carrier bookkeeping: maps a discovered cell ID to the
