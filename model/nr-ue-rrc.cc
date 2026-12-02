@@ -1673,6 +1673,11 @@ NrUeRrc::DoRecvRrcConnectionReconfiguration(NrRrcSap::RrcConnectionReconfigurati
             {
                 ApplyMeasConfig(msg.measConfig);
             }
+            // TS 38.331 clause 5.3.5.3: a reconfiguration with sync removes every entry of
+            // VarConditionalReconfig. The standard does so once the random access to the target
+            // completes; the entries are of no use meanwhile, as they are not evaluated.
+            m_attemptCondReconfig = false;
+            ClearVarConditionalReconfig();
             // RRC connection reconfiguration completed will be sent
             // after handover is complete
         }
@@ -1691,6 +1696,10 @@ NrUeRrc::DoRecvRrcConnectionReconfiguration(NrRrcSap::RrcConnectionReconfigurati
             if (msg.haveMeasConfig)
             {
                 ApplyMeasConfig(msg.measConfig);
+            }
+            if (msg.haveConditionalReconfiguration)
+            {
+                ApplyConditionalReconfiguration(msg.conditionalReconfiguration);
             }
             NrRrcSap::RrcConnectionReconfigurationCompleted msg2{};
             msg2.rrcTransactionIdentifier = msg.rrcTransactionIdentifier;
@@ -2940,6 +2949,91 @@ NrUeRrc::SaveUeMeasurements(uint16_t cellId,
 } // end of void SaveUeMeasurements
 
 void
+NrUeRrc::ApplyConditionalReconfiguration(const NrRrcSap::ConditionalReconfiguration& cr)
+{
+    NS_LOG_FUNCTION(this);
+    m_attemptCondReconfig = cr.attemptCondReconfig;
+
+    // TS 38.331 clause 5.3.5.13.2: conditional reconfiguration removal. An identity that is
+    // not part of the current configuration is not an error.
+    for (uint8_t condReconfigId : cr.condReconfigToRemoveList)
+    {
+        if (m_varConditionalReconfig.erase(condReconfigId) > 0)
+        {
+            NS_LOG_INFO("IMSI " << m_imsi << " removed condReconfigId " << +condReconfigId);
+        }
+    }
+
+    // TS 38.331 clause 5.3.5.13.3: conditional reconfiguration addition/modification
+    for (const auto& addMod : cr.condReconfigToAddModList)
+    {
+        auto it = m_varConditionalReconfig.find(addMod.condReconfigId);
+        if (it != m_varConditionalReconfig.end())
+        {
+            // The execution condition and the stored reconfiguration are replaced by the ones
+            // that are present
+            if (!addMod.condExecutionCond.empty())
+            {
+                it->second.condExecutionCond = addMod.condExecutionCond;
+            }
+            if (addMod.condRrcReconfig)
+            {
+                it->second.condRrcReconfig = addMod.condRrcReconfig;
+            }
+        }
+        else
+        {
+            if (!addMod.condRrcReconfig || addMod.condExecutionCond.empty() ||
+                !addMod.condRrcReconfig->haveMobilityControlInfo)
+            {
+                NS_LOG_WARN("Ignoring the new condReconfigId "
+                            << +addMod.condReconfigId
+                            << " without execution condition or reconfiguration with sync");
+                continue;
+            }
+            if (m_varConditionalReconfig.size() >= NrRrcSap::MAX_NROF_COND_CELLS)
+            {
+                NS_LOG_WARN("Ignoring condReconfigId " << +addMod.condReconfigId
+                                                       << ": VarConditionalReconfig is full");
+                continue;
+            }
+            CondReconfigEntry entry;
+            entry.condExecutionCond = addMod.condExecutionCond;
+            entry.condRrcReconfig = addMod.condRrcReconfig;
+            m_varConditionalReconfig[addMod.condReconfigId] = entry;
+        }
+        NS_LOG_INFO("IMSI " << m_imsi << " stored condReconfigId " << +addMod.condReconfigId
+                            << " for cell "
+                            << m_varConditionalReconfig[addMod.condReconfigId]
+                                   .condRrcReconfig->mobilityControlInfo.targetPhysCellId);
+    }
+}
+
+void
+NrUeRrc::ClearVarConditionalReconfig()
+{
+    NS_LOG_FUNCTION(this);
+    m_varConditionalReconfig.clear();
+}
+
+std::vector<uint16_t>
+NrUeRrc::GetCondReconfigCandidateCells() const
+{
+    std::vector<uint16_t> cells;
+    for (const auto& [condReconfigId, entry] : m_varConditionalReconfig)
+    {
+        cells.push_back(entry.condRrcReconfig->mobilityControlInfo.targetPhysCellId);
+    }
+    return cells;
+}
+
+bool
+NrUeRrc::IsAttemptCondReconfigConfigured() const
+{
+    return m_attemptCondReconfig;
+}
+
+void
 NrUeRrc::MeasurementReportTriggering(uint8_t measId)
 {
     NS_LOG_FUNCTION(this << (uint16_t)measId);
@@ -2951,6 +3045,12 @@ NrUeRrc::MeasurementReportTriggering(uint8_t measId)
     auto reportConfigIt = m_varMeasConfig.reportConfigList.find(measIdIt->second.reportConfigId);
     NS_ASSERT(reportConfigIt != m_varMeasConfig.reportConfigList.end());
     NrRrcSap::ReportConfigEutra& reportConfigEutra = reportConfigIt->second.reportConfigEutra;
+    if (reportConfigEutra.condTriggerConfig)
+    {
+        // TS 38.331 clause 5.5.4.1: no measurement report for a condTriggerConfig. The event is
+        // the execution condition of a conditional reconfiguration (clause 5.3.5.13.4).
+        return;
+    }
 
     auto measObjectIt = m_varMeasConfig.measObjectList.find(measIdIt->second.measObjectId);
     NS_ASSERT(measObjectIt != m_varMeasConfig.measObjectList.end());
@@ -4241,6 +4341,9 @@ NrUeRrc::LeaveConnectedMode()
                          << GetPrimaryUlIndex() << ", primary DL " << GetPrimaryDlIndex());
     m_leaveConnectedMode = true;
     m_storedMeasValues.clear();
+    // TS 38.331 clause 5.3.11: the stored conditional reconfigurations are removed
+    m_attemptCondReconfig = false;
+    ClearVarConditionalReconfig();
     ResetRlfParams();
 
     for (auto measIdIt = m_varMeasConfig.measIdList.begin();

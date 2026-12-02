@@ -35,6 +35,7 @@
 #include "ns3/traced-callback.h"
 
 #include <map>
+#include <memory>
 #include <set>
 #include <vector>
 
@@ -129,6 +130,12 @@ class NR_EXPORT NrUeManager : public Object
      *         reversal (ping-pong) handover guard
      */
     uint16_t GetSourceCellId() const;
+
+    /**
+     * @return the UE XnAP ID the source gNB allocated to the UE that joined this cell via
+     *         handover
+     */
+    uint16_t GetSourceXnapId() const;
 
     /**
      * Set the IMSI
@@ -472,6 +479,81 @@ class NR_EXPORT NrUeManager : public Object
     NrEpcXnSap::HandoverCancelParams BuildHoCancelMsg();
 
     /**
+     * @brief Build the HANDOVER REQUEST of this UE towards a cell, with the UE context and
+     * the HandoverPreparationInformation.
+     * @param cellId the target (or candidate) cell
+     * @return the handover request parameters
+     */
+    NrEpcXnSapProvider::HandoverRequestParams BuildHandoverRequest(uint16_t cellId);
+
+    /**
+     * Source gNB: request a candidate cell to prepare a conditional handover of this UE (TS
+     * 38.300 clause 9.2.3.4.2, step 3): send the HANDOVER REQUEST with the Conditional
+     * Handover Information Request IE (TS 38.423 clause 8.2.1.2). The UE keeps being served
+     * (the state does not change). The request is ignored if the cell already is a candidate,
+     * if the UE already has maxCandidates candidates, if a preparation of the cell failed
+     * recently, or if the UE is not in a state to be configured.
+     *
+     * @param cellId the candidate cell
+     * @param condMeasIds for each conditional event of the execution condition, the
+     * measurement identities of its report configuration (one per measurement object)
+     * @param attemptCondReconfig whether to configure attemptCondReconfig (TS 38.331 clause
+     * 5.3.7.3)
+     * @param maxCandidates the largest number of candidates of the UE
+     */
+    void PrepareConditionalHandover(uint16_t cellId,
+                                    const std::vector<std::vector<uint8_t>>& condMeasIds,
+                                    bool attemptCondReconfig,
+                                    uint8_t maxCandidates);
+
+    /**
+     * Source gNB: the preparation of a conditional handover candidate was not answered before
+     * TXnRELOCprep expired (TS 38.423 clause 8.2.1.3): cancel it.
+     *
+     * @param cellId the candidate cell
+     */
+    void ChoPreparationTimeout(uint16_t cellId);
+
+    /**
+     * Source gNB: cancel every conditional handover candidate of this UE with the Handover
+     * Cancel procedure (TS 38.423 clause 8.2.3; TS 38.300 clause 9.2.3.4.2, step 8c).
+     *
+     * @param cause the cause of the HANDOVER CANCEL (NrEpcXnSap::IdCause)
+     * @param notifyUe whether to queue the removal of the candidates the UE was configured
+     * with (condReconfigToRemoveList, TS 38.331 clause 5.3.5.13.2) for the next
+     * RRCReconfiguration
+     */
+    void CancelChoCandidates(uint16_t cause, bool notifyUe);
+
+    /**
+     * Source gNB: take the necessary actions in response to the reception of an Xn CONDITIONAL
+     * HANDOVER CANCEL message (TS 38.423 clause 8.2.9): the target released a prepared
+     * candidate, which is removed here and at the UE.
+     *
+     * @param params the CONDITIONAL HANDOVER CANCEL parameters
+     */
+    void RecvConditionalHandoverCancel(NrEpcXnSapUser::ConditionalHandoverCancelParams params);
+
+    /**
+     * @return the cells that are conditional handover candidates of this UE (in preparation,
+     * prepared or configured in the UE)
+     */
+    std::vector<uint16_t> GetChoCandidateCells() const;
+
+    /**
+     * Target gNB: mark this UE context as a prepared conditional handover candidate (TS 38.423
+     * clause 8.2.1.2). It waits for the UE without the handover joining timeout, for the
+     * validity time if one is configured.
+     */
+    void SetChoTarget();
+
+    /**
+     * @return true if this UE context is, or was created as, the target of a conditional
+     * handover
+     */
+    bool IsChoTarget() const;
+
+    /**
      * @brief Starts the handover joining timer for the UE.
      * This method schedules the handover joining timeout event if the UE is in the HANDOVER_JOINING
      * state. The timer is set to expire after the duration specified by
@@ -632,6 +714,55 @@ class NR_EXPORT NrUeManager : public Object
     NrPdcpSapUser* m_drbPdcpSapUser; ///< DRB PDCP SAP user
 
     bool m_pendingRrcConnectionReconfiguration; ///< pending RRC connection reconfiguration
+
+    /// A conditional handover candidate of this UE, on the source gNB
+    struct ChoCandidate
+    {
+        /// State of the candidate
+        enum State
+        {
+            PREPARING, ///< HANDOVER REQUEST sent, not acknowledged yet
+            PREPARED,  ///< acknowledged by the candidate, not yet signalled to the UE
+            CONFIGURED ///< conditional reconfiguration sent to the UE
+        };
+
+        State state{PREPARING};    ///< state of the candidate
+        uint8_t condReconfigId{0}; ///< condReconfigId of the candidate
+        uint16_t targetXnapId{0};  ///< UE XnAP ID allocated by the candidate node
+        /// For each conditional event, the measurement identities of its report configuration
+        std::vector<std::vector<uint8_t>> condMeasIds;
+        std::vector<uint8_t> condExecutionCond; ///< condExecutionCond signalled to the UE
+        /// condRRCReconfig: the RRCReconfiguration generated by the candidate
+        std::shared_ptr<const NrRrcSap::RrcConnectionReconfiguration> condRrcReconfig;
+        EventId prepTimeout; ///< TXnRELOCprep of this preparation
+    };
+
+    /**
+     * Add to an RRCReconfiguration the pending conditional reconfiguration: the removal of the
+     * cancelled candidates and the candidates prepared since the last one (TS 38.331 clause
+     * 5.3.5.13).
+     *
+     * @param msg the RRCReconfiguration message
+     */
+    void AddConditionalReconfiguration(NrRrcSap::RrcConnectionReconfiguration& msg);
+
+    /**
+     * Source gNB: process the HANDOVER REQUEST ACKNOWLEDGE of a conditional handover candidate
+     * (TS 38.300 clause 9.2.3.4.2, steps 5 and 6).
+     *
+     * @param params the HANDOVER REQUEST ACKNOWLEDGE parameters
+     */
+    void RecvChoHandoverRequestAck(NrEpcXnSapUser::HandoverRequestAckParams params);
+
+    /// CHO source: the candidates of this UE, by cell ID
+    std::map<uint16_t, ChoCandidate> m_choCandidates;
+    /// CHO source: condReconfigId of the cancelled candidates still to be removed at the UE
+    std::vector<uint8_t> m_choPendingRemovals;
+    /// CHO source: no new preparation of a cell before this time, after a failed one
+    std::map<uint16_t, Time> m_choRetryNotBefore;
+    bool m_choAttemptCondReconfig{false}; ///< CHO source: attemptCondReconfig is configured
+    bool m_choTarget{false};              ///< CHO target: prepared as a candidate
+    EventId m_choValidityTimeout; ///< CHO target: end of the validity of the prepared candidate
 
     /**
      * The `StateTransition` trace source. Fired upon every UE state transition
@@ -1143,6 +1274,34 @@ class NR_EXPORT NrGnbRrc : public Object
     void ConnectionRejectedTimeout(uint16_t rnti);
 
     /**
+     * Expiry of the supervision of the preparation of a conditional handover candidate on the
+     * source (TXnRELOCprep, TS 38.423 clause 8.2.1.3). The candidate is cancelled and the UE keeps
+     * being served.
+     *
+     * @param rnti the C-RNTI of the UE
+     * @param cellId the candidate cell
+     */
+    void ChoPreparationTimeout(uint16_t rnti, uint16_t cellId);
+
+    /**
+     * Expiry, on the target, of the validity of a prepared conditional handover that the UE
+     * did not execute: the target releases the resources and tells the source with the
+     * Conditional Handover Cancel procedure (TS 38.423 clause 8.2.9).
+     *
+     * @param rnti the C-RNTI reserved for the UE in the candidate cell
+     */
+    void ChoValidityTimeout(uint16_t rnti);
+
+    /**
+     * Target gNB: release a prepared conditional handover candidate and send the CONDITIONAL
+     * HANDOVER CANCEL to the source (TS 38.423 clause 8.2.9).
+     *
+     * @param rnti the C-RNTI reserved for the UE in the candidate cell
+     * @param cause the cause (NrEpcXnSap::IdCause)
+     */
+    void CancelChoTarget(uint16_t rnti, uint16_t cause);
+
+    /**
      * Method triggered when a UE is expected to join the cell for a handover
      * but does not do so in a reasonable time. The method will remove the UE
      * context.
@@ -1505,8 +1664,8 @@ class NR_EXPORT NrGnbRrc : public Object
      */
     void DoRecvHandoverSuccess(NrEpcXnSapUser::HandoverSuccessParams params);
     /**
-     * Receive CONDITIONAL HANDOVER CANCEL function (TS 38.423 clause 8.2.9). The message is decoded
-     * by the Xn interface but the gNB RRC does not act on it yet: it is ignored.
+     * Receive Conditional Handover Cancel function (TS 38.423 clause 8.2.9): the target
+     * released a prepared conditional handover candidate.
      *
      * @param params NrEpcXnSapUser::ConditionalHandoverCancelParams
      */
@@ -1630,6 +1789,23 @@ class NR_EXPORT NrGnbRrc : public Object
      * @param targetCellId target cell ID
      */
     void DoTriggerHandover(uint16_t rnti, uint16_t targetCellId);
+
+    /**
+     * Trigger the preparation of a conditional handover candidate
+     * (NrHandoverManagementSapUser::TriggerConditionalHandover).
+     *
+     * @param rnti RNTI
+     * @param candidateCellId candidate cell ID
+     * @param condMeasIds for each conditional event of the execution condition, the
+     * measurement identities of its report configuration
+     * @param attemptCondReconfig whether to configure attemptCondReconfig
+     * @param maxCandidates the largest number of candidates of the UE
+     */
+    void DoTriggerConditionalHandover(uint16_t rnti,
+                                      uint16_t candidateCellId,
+                                      std::vector<std::vector<uint8_t>> condMeasIds,
+                                      bool attemptCondReconfig,
+                                      uint8_t maxCandidates);
 
     /**
      * Determine whether handover of a UE toward a target cell is forbidden by
@@ -2028,6 +2204,13 @@ class NR_EXPORT NrGnbRrc : public Object
      */
     Time m_handoverJoiningTimeoutDuration;
     /**
+     * The `ChoCandidateValidity` attribute: how long the target keeps a prepared conditional
+     * handover that the UE does not execute. Zero: until cancelled by the source.
+     */
+    Time m_choCandidateValidity;
+    /// The cells of the neighbour gNBs this gNB has an Xn interface with
+    std::set<uint16_t> m_xnNeighbourCellIds;
+    /**
      * The `HandoverMinTimeOfStay` attribute. Reversal-only ping-pong guard window: a
      * handover back to the cell the UE just came from is suppressed if it occurs less
      * than this long after the UE arrived. 0 disables the guard.
@@ -2133,6 +2316,23 @@ class NR_EXPORT NrGnbRrc : public Object
      *
      */
     TracedCallback<uint64_t, uint16_t, uint16_t> m_handoverFailureJoiningTrace;
+    /**
+     * The 'ChoPreparation' Trace source. Fired on the source gNB when it requests a candidate
+     * cell to prepare a conditional handover. Exporting IMSI, cell ID, RNTI, candidate cell ID.
+     */
+    TracedCallback<uint64_t, uint16_t, uint16_t, uint16_t> m_choPreparationTrace;
+    /**
+     * The 'ChoConfigured' Trace source. Fired on the source gNB when it sends the UE the
+     * conditional reconfiguration of a candidate. Exporting IMSI, cell ID, RNTI, candidate cell
+     * ID.
+     */
+    TracedCallback<uint64_t, uint16_t, uint16_t, uint16_t> m_choConfiguredTrace;
+    /**
+     * The 'ChoCandidateCancel' Trace source. Fired on the source gNB when a conditional
+     * handover candidate is cancelled, by the source (HANDOVER CANCEL) or by the candidate
+     * (CONDITIONAL HANDOVER CANCEL). Exporting IMSI, cell ID, RNTI, candidate cell ID.
+     */
+    TracedCallback<uint64_t, uint16_t, uint16_t, uint16_t> m_choCandidateCancelTrace;
     /**
      * The 'XnDataForwardingDrop' Trace source. Fired when a UE-data packet forwarded over Xn-U is
      * dropped because there is no matching Xn-U TEID mapping (the packet arrived outside the

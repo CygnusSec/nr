@@ -321,6 +321,17 @@ class NR_EXPORT NrUeRrc : public Object
     uint16_t GetPreviousCellId() const;
 
     /**
+     * @return the physical cell identities of the candidate cells stored in
+     * VarConditionalReconfig (TS 38.331 clause 7.4), in the order of their condReconfigId
+     */
+    std::vector<uint16_t> GetCondReconfigCandidateCells() const;
+
+    /**
+     * @return true if the UE is configured with attemptCondReconfig (TS 38.331 clause 5.3.7.3)
+     */
+    bool IsAttemptCondReconfigConfigured() const;
+
+    /**
      *
      *
      * @param val true if RLC SM is to be used, false if RLC UM/AM are to be used
@@ -806,6 +817,21 @@ class NR_EXPORT NrUeRrc : public Object
      * \sa NrRrcSap::MeasConfig, NrUeRrc::m_varMeasReportList
      */
     void ApplyMeasConfig(NrRrcSap::MeasConfig mc);
+
+    /**
+     * Perform the actions upon reception of the ConditionalReconfiguration IE (TS 38.331
+     * clauses 5.3.5.13.1 to 5.3.5.13.3): removal, addition and modification of the entries of
+     * VarConditionalReconfig. The execution conditions of the stored entries are not evaluated
+     * yet (clause 5.3.5.13.4), so the UE does not execute a conditional reconfiguration.
+     *
+     * @param cr the ConditionalReconfiguration IE
+     */
+    void ApplyConditionalReconfiguration(const NrRrcSap::ConditionalReconfiguration& cr);
+
+    /**
+     * Remove every entry of VarConditionalReconfig.
+     */
+    void ClearVarConditionalReconfig();
 
     /**
      * @brief Keep the given measurement result as the latest measurement figures,
@@ -1328,6 +1354,18 @@ class NR_EXPORT NrUeRrc : public Object
      * NrUeRrc::SendMeasurementReport).
      */
     std::map<uint16_t, MeasValues> m_storedMeasValues;
+
+    /// An entry of VarConditionalReconfig (TS 38.331 clause 7.4)
+    struct CondReconfigEntry
+    {
+        std::vector<uint8_t> condExecutionCond; ///< the one or two MeasId of condExecutionCond
+        /// the stored condRRCReconfig
+        std::shared_ptr<const NrRrcSap::RrcConnectionReconfiguration> condRrcReconfig;
+    };
+
+    /// VarConditionalReconfig: the stored conditional reconfigurations, by condReconfigId
+    std::map<uint8_t, CondReconfigEntry> m_varConditionalReconfig;
+    bool m_attemptCondReconfig{false}; ///< attemptCondReconfig is configured
 
     /**
      * @brief Cell<->carrier bookkeeping: maps a discovered cell ID to the

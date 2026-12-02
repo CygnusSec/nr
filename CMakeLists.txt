@@ -91,6 +91,7 @@ set(source_files
     model/lena-error-model.cc
     model/nr-a2-a4-rsrp-handover-algorithm.cc
     model/nr-a3-rsrp-handover-algorithm.cc
+    model/nr-conditional-handover-algorithm.cc
     model/nr-amc.cc
     model/nr-anr.cc
     model/nr-asn1-header.cc
@@ -288,6 +289,7 @@ set(header_files
     model/lena-error-model.h
     model/nr-a2-a4-rsrp-handover-algorithm.h
     model/nr-a3-rsrp-handover-algorithm.h
+    model/nr-conditional-handover-algorithm.h
     model/nr-amc.h
     model/nr-anr-sap.h
     model/nr-anr.h
@@ -565,6 +567,8 @@ set(test_sources
     test/nr-test-rrc-state-transition.cc
     test/nr-test-cell-selection.cc
     test/nr-test-xn-handover.cc
+    test/nr-test-conditional-handover-algorithm.cc
+    test/nr-test-conditional-handover-preparation.cc
     test/nr-test-xn-handover-measures.cc
     test/nr-test-xnap-conformance.cc
     test/nr-test-xnap-ltm-conformance.cc
