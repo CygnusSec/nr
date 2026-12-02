@@ -8,9 +8,12 @@
  *
  * @brief Test suite `nr-handover-x2-races`: X2 handovers whose messages race against another
  * event of the same UE. Two gNBs on one carrier, one UE with a downlink UDP flow, and handovers
- * requested explicitly (no handover algorithm). In a quick return, the UE is handed back and
- * forth, each handover requested as soon as the previous one ends, so a cell prepares a
- * context for a UE it has just served.
+ * requested explicitly (no handover algorithm):
+ *
+ * - quick return: the UE is handed back and forth, each handover requested as soon as the
+ *   previous one ends, so a cell prepares a context for a UE it has just served;
+ * - unanswered preparation: the answer of the target to the HANDOVER REQUEST is lost, or
+ *   arrives after `HandoverPreparationTimeoutDuration` (TRELOCprep).
  */
 
 #include "ns3/core-module.h"
@@ -126,6 +129,20 @@ class NrHandoverX2RacesTestCase : public TestCase
     virtual void HandoverEndOk(std::string context, uint64_t imsi, uint16_t cellId, uint16_t rnti);
 
     /**
+     * Count a handover preparation timeout (trace sink of
+     * NrGnbRrc::HandoverFailurePreparation).
+     *
+     * @param context the trace context
+     * @param imsi the IMSI of the UE
+     * @param rnti the RNTI of the UE in the source cell
+     * @param cellId the source cell
+     */
+    void HandoverFailurePreparation(std::string context,
+                                    uint64_t imsi,
+                                    uint16_t rnti,
+                                    uint16_t cellId);
+
+    /**
      * Count a handover joining timeout (trace sink of NrGnbRrc::HandoverFailureJoining).
      *
      * @param context the trace context
@@ -135,17 +152,19 @@ class NrHandoverX2RacesTestCase : public TestCase
      */
     void HandoverFailureJoining(std::string context, uint64_t imsi, uint16_t rnti, uint16_t cellId);
 
-    bool m_useIdealRrc;              ///< whether to use the ideal RRC protocol
-    Ptr<NrHelper> m_nrHelper;        ///< the NR helper
-    NodeContainer m_gnbNodes;        ///< the gNB nodes
-    NetDeviceContainer m_gnbDevices; ///< the gNB devices
-    Ptr<NetDevice> m_ueDevice;       ///< the UE device
-    Ptr<PacketSink> m_dlSink;        ///< the downlink sink of the UE
-    uint64_t m_lastRx{0};            ///< downlink bytes at the last CheckDataFlowing()
-    uint32_t m_handoverEndOk{0};     ///< number of successful handovers
-    uint32_t m_joiningFailures{0};   ///< number of handover joining timeouts
-    uint32_t m_previousSeed{1};      ///< RNG seed to restore
-    uint64_t m_previousRun{1};       ///< RNG run to restore
+    bool m_useIdealRrc;                   ///< whether to use the ideal RRC protocol
+    Ptr<NrHelper> m_nrHelper;             ///< the NR helper
+    NodeContainer m_gnbNodes;             ///< the gNB nodes
+    NetDeviceContainer m_gnbDevices;      ///< the gNB devices
+    Ptr<NetDevice> m_ueDevice;            ///< the UE device
+    Ptr<PacketSink> m_dlSink;             ///< the downlink sink of the UE
+    uint64_t m_lastRx{0};                 ///< downlink bytes at the last CheckDataFlowing()
+    uint32_t m_handoverEndOk{0};          ///< number of successful handovers
+    uint32_t m_preparationFailures{0};    ///< number of handover preparation timeouts
+    uint32_t m_joiningFailures{0};        ///< number of handover joining timeouts
+    uint16_t m_preparationFailureCell{0}; ///< source cell of the last preparation timeout
+    uint32_t m_previousSeed{1};           ///< RNG seed to restore
+    uint64_t m_previousRun{1};            ///< RNG run to restore
 };
 
 NrHandoverX2RacesTestCase::NrHandoverX2RacesTestCase(const std::string& name, bool useIdealRrc)
@@ -265,6 +284,9 @@ NrHandoverX2RacesTestCase::CreateScenario(Time x2LinkDelay)
 
     Config::Connect("/NodeList/*/DeviceList/*/$ns3::NrGnbNetDevice/NrGnbRrc/HandoverEndOk",
                     MakeCallback(&NrHandoverX2RacesTestCase::HandoverEndOk, this));
+    Config::Connect(
+        "/NodeList/*/DeviceList/*/$ns3::NrGnbNetDevice/NrGnbRrc/HandoverFailurePreparation",
+        MakeCallback(&NrHandoverX2RacesTestCase::HandoverFailurePreparation, this));
     Config::Connect("/NodeList/*/DeviceList/*/$ns3::NrGnbNetDevice/NrGnbRrc/HandoverFailureJoining",
                     MakeCallback(&NrHandoverX2RacesTestCase::HandoverFailureJoining, this));
 }
@@ -382,6 +404,16 @@ NrHandoverX2RacesTestCase::HandoverEndOk(std::string /* context */,
                                          uint16_t /* rnti */)
 {
     ++m_handoverEndOk;
+}
+
+void
+NrHandoverX2RacesTestCase::HandoverFailurePreparation(std::string /* context */,
+                                                      uint64_t /* imsi */,
+                                                      uint16_t /* rnti */,
+                                                      uint16_t cellId)
+{
+    ++m_preparationFailures;
+    m_preparationFailureCell = cellId;
 }
 
 void
@@ -584,6 +616,170 @@ NrHandoverQuickReturnTestCase::DoRun()
 /**
  * @ingroup nr-test
  *
+ * @brief A handover request the target does not answer in time (TRELOCprep).
+ *
+ * The answer of the target is either lost (everything the source receives over X2 is dropped)
+ * or late (an X2 link slower than `HandoverPreparationTimeoutDuration`). In both cases the
+ * source must cancel the handover after the timeout, fire `HandoverFailurePreparation` once,
+ * and keep serving the UE; the answers that arrive late (the ACK, then the preparation failure
+ * the target sends when its joining timeout releases the context it prepared) must be ignored.
+ * With the lost answer, a second handover requested afterwards must succeed (the context is
+ * not stuck in preparation).
+ */
+class NrHandoverPreparationTimeoutTestCase : public NrHandoverX2RacesTestCase
+{
+  public:
+    /**
+     * Constructor.
+     *
+     * @param useIdealRrc whether to use the ideal RRC protocol
+     * @param lateAnswer whether the answer is late (true) or lost (false)
+     */
+    NrHandoverPreparationTimeoutTestCase(bool useIdealRrc, bool lateAnswer);
+
+  private:
+    void DoRun() override;
+
+    /**
+     * Check the state of the context of the UE at the source gNB.
+     *
+     * @param expected the expected state
+     */
+    void CheckSourceContextState(NrUeManager::State expected);
+
+    /**
+     * Check that the handover was cancelled and the UE is still served by the source. With a
+     * lost answer, stop dropping the X2 messages and request the handover again.
+     */
+    void CheckCancelled();
+
+    /**
+     * Check that the UE is served by the target (lost answer, second handover) or still by
+     * the source (late answer).
+     */
+    void CheckEnd();
+
+    bool m_lateAnswer;             ///< whether the answer of the target is late (true) or lost
+    Ptr<RateErrorModel> m_dropAll; ///< drops all that the source receives over X2
+};
+
+NrHandoverPreparationTimeoutTestCase::NrHandoverPreparationTimeoutTestCase(bool useIdealRrc,
+                                                                           bool lateAnswer)
+    : NrHandoverX2RacesTestCase(std::string("Handover request with a ") +
+                                    (lateAnswer ? "late" : "lost") + " answer",
+                                useIdealRrc),
+      m_lateAnswer(lateAnswer)
+{
+}
+
+void
+NrHandoverPreparationTimeoutTestCase::CheckSourceContextState(NrUeManager::State expected)
+{
+    uint16_t rnti = GetUeRrc()->GetRnti();
+    NS_TEST_ASSERT_MSG_EQ(GetGnbRrc(0)->HasUeManager(rnti), true, "no UE context at the source");
+    if (!GetGnbRrc(0)->HasUeManager(rnti))
+    {
+        return;
+    }
+    NS_TEST_ASSERT_MSG_EQ(GetGnbRrc(0)->GetUeManager(rnti)->GetState(),
+                          expected,
+                          "unexpected state of the source UE context at "
+                              << Simulator::Now().As(Time::MS));
+}
+
+void
+NrHandoverPreparationTimeoutTestCase::CheckCancelled()
+{
+    CheckConnected(0);
+    CheckContextCount(0, 1);
+    CheckContextCount(1, 0);
+    CheckDataFlowing();
+    NS_TEST_ASSERT_MSG_EQ(m_handoverEndOk, 0, "the cancelled handover was executed");
+    if (!m_lateAnswer)
+    {
+        m_dropAll->Disable();
+        MoveUeTo(1);
+        RequestHandover(0);
+    }
+}
+
+void
+NrHandoverPreparationTimeoutTestCase::CheckEnd()
+{
+    if (!m_lateAnswer)
+    {
+        NS_TEST_ASSERT_MSG_EQ(m_handoverEndOk, 1, "handover after a cancelled one failed");
+        CheckConnected(1);
+        CheckContextCount(0, 0);
+        CheckContextCount(1, 1);
+    }
+    else
+    {
+        CheckConnected(0);
+    }
+    CheckDataFlowing();
+}
+
+void
+NrHandoverPreparationTimeoutTestCase::DoRun()
+{
+    Config::SetDefault("ns3::NrGnbRrc::HandoverPreparationTimeoutDuration",
+                       TimeValue(MilliSeconds(1000)));
+    // The source never learns the identity of the context prepared by the
+    // target (it comes in the ACK), so its HANDOVER CANCEL names none: the
+    // target releases that context at its joining timeout.
+    Config::SetDefault("ns3::NrGnbRrc::HandoverJoiningTimeoutDuration",
+                       TimeValue(MilliSeconds(200)));
+
+    // Late answer: the request takes 600 ms to the target and its ACK reaches
+    // the source 200 ms after the timeout, followed 200 ms later by the
+    // preparation failure the target sends at its joining timeout.
+    CreateScenario(m_lateAnswer ? MilliSeconds(600) : MilliSeconds(0));
+
+    m_dropAll = CreateObject<RateErrorModel>();
+    m_dropAll->SetUnit(RateErrorModel::ERROR_UNIT_PACKET);
+    m_dropAll->SetRate(1.0);
+    m_dropAll->Disable();
+    InstallX2ErrorModel(0, m_dropAll);
+
+    // The UE stays next to the source: the handover is only prepared.
+    Simulator::Schedule(MilliSeconds(300), [this]() {
+        CheckConnected(0);
+        CheckDataFlowing();
+        if (!m_lateAnswer)
+        {
+            m_dropAll->Enable();
+        }
+        RequestHandover(0);
+    });
+    Simulator::Schedule(MilliSeconds(1290),
+                        &NrHandoverPreparationTimeoutTestCase::CheckSourceContextState,
+                        this,
+                        NrUeManager::HANDOVER_PREPARATION);
+    Simulator::Schedule(MilliSeconds(1310), [this]() {
+        NS_TEST_ASSERT_MSG_EQ(m_preparationFailures, 1, "no handover preparation timeout");
+        NS_TEST_ASSERT_MSG_EQ(m_preparationFailureCell,
+                              GetUeRrc()->GetCellId(),
+                              "preparation timeout reported for another cell");
+        CheckConnected(0);
+        m_lastRx = m_dlSink->GetTotalRx();
+    });
+    // After the late answers of the target (1500 and 1700 ms)
+    Simulator::Schedule(MilliSeconds(2500),
+                        &NrHandoverPreparationTimeoutTestCase::CheckCancelled,
+                        this);
+    Simulator::Schedule(MilliSeconds(3400), [this]() { m_lastRx = m_dlSink->GetTotalRx(); });
+    Simulator::Schedule(MilliSeconds(3500), &NrHandoverPreparationTimeoutTestCase::CheckEnd, this);
+
+    RunScenario(MilliSeconds(3510));
+    m_dropAll = nullptr;
+    NS_TEST_ASSERT_MSG_EQ(m_preparationFailures, 1, "expected one handover preparation timeout");
+    NS_TEST_ASSERT_MSG_EQ(m_joiningFailures, 1, "expected one handover joining timeout");
+}
+
+/**
+ * @ingroup nr-test
+ *
  * @brief Test suite of X2 handovers racing against other events of the UE.
  */
 class NrHandoverX2RacesTestSuite : public TestSuite
@@ -603,6 +799,8 @@ NrHandoverX2RacesTestSuite::NrHandoverX2RacesTestSuite()
                     Duration::QUICK);
         AddTestCase(new NrHandoverQuickReturnTestCase(useIdealRrc, MilliSeconds(5), true),
                     Duration::QUICK);
+        AddTestCase(new NrHandoverPreparationTimeoutTestCase(useIdealRrc, false), Duration::QUICK);
+        AddTestCase(new NrHandoverPreparationTimeoutTestCase(useIdealRrc, true), Duration::QUICK);
     }
 }
 

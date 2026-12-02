@@ -368,8 +368,17 @@ NrUeManager::EraseX2uTeid(uint32_t gtpTeid)
 }
 
 void
+NrUeManager::CancelHandoverPreparation()
+{
+    NS_LOG_FUNCTION(this);
+    NS_ASSERT(m_state == HANDOVER_PREPARATION);
+    SwitchToState(CONNECTED_NORMALLY);
+}
+
+void
 NrUeManager::DoDispose()
 {
+    m_handoverPreparationTimeout.Cancel();
     delete m_drbPdcpSapUser;
     // delete eventual X2-U TEIDs
     for (auto it = m_drbMap.begin(); it != m_drbMap.end(); ++it)
@@ -788,6 +797,14 @@ NrUeManager::PrepareHandover(uint16_t cellId)
 
         m_rrc->m_x2SapProvider->SendHandoverRequest(params);
         SwitchToState(HANDOVER_PREPARATION);
+        // TRELOCprep (TS 36.423): without an answer of the target in time
+        // (a lost or late X2 message), the handover is cancelled and the
+        // UE stays here.
+        m_handoverPreparationTimeout =
+            Simulator::Schedule(m_rrc->m_handoverPreparationTimeoutDuration,
+                                &NrGnbRrc::HandoverPreparationTimeout,
+                                m_rrc,
+                                m_rnti);
     }
     break;
     case CONNECTION_SETUP:
@@ -824,6 +841,13 @@ void
 NrUeManager::RecvHandoverRequestAck(NrEpcX2SapUser::HandoverRequestAckParams params)
 {
     NS_LOG_FUNCTION(this);
+    if (m_state != HANDOVER_PREPARATION)
+    {
+        // An answer after the preparation timed out: the handover is over.
+        NS_LOG_INFO("ignoring a late handover request ack in state " << ToString(m_state));
+        return;
+    }
+    m_handoverPreparationTimeout.Cancel();
 
     NS_ASSERT_MSG(params.notAdmittedBearers.empty(),
                   "not admission of some bearers upon handover is not supported");
@@ -1113,6 +1137,7 @@ NrUeManager::RecvHandoverPreparationFailure(uint16_t cellId)
     case HANDOVER_PREPARATION:
         NS_ASSERT(cellId == m_targetCellId);
         NS_LOG_INFO("target gNB sent HO preparation failure, aborting HO");
+        m_handoverPreparationTimeout.Cancel();
         SwitchToState(CONNECTED_NORMALLY);
         break;
     case HANDOVER_LEAVING: // case added to tackle HO leaving timer expiration
@@ -1122,6 +1147,10 @@ NrUeManager::RecvHandoverPreparationFailure(uint16_t cellId)
         // SendRrcConnectionRelease(); // todo: not sure if we should remove or keep this
         break;
 
+    case CONNECTED_NORMALLY:
+        // A failure after the preparation timed out: the handover is over.
+        NS_LOG_INFO("ignoring a late HO preparation failure");
+        break;
     default:
         NS_FATAL_ERROR("method unexpected in state " << ToString(m_state));
         break;
@@ -2241,6 +2270,14 @@ NrGnbRrc::GetTypeId()
                           TimeValue(MilliSeconds(500)),
                           MakeTimeAccessor(&NrGnbRrc::m_rntiReservationDuration),
                           MakeTimeChecker())
+            .AddAttribute("HandoverPreparationTimeoutDuration",
+                          "TRELOCprep: after sending a handover request over X2, if "
+                          "the target answers neither with an acknowledgement nor "
+                          "with a preparation failure, the handover is cancelled and "
+                          "the UE stays in the source cell.",
+                          TimeValue(MilliSeconds(1000)),
+                          MakeTimeAccessor(&NrGnbRrc::m_handoverPreparationTimeoutDuration),
+                          MakeTimeChecker())
             .AddAttribute("HandoverLeavingTimeoutDuration",
                           "After issuing a Handover Command, if neither RRC "
                           "CONNECTION RE-ESTABLISHMENT nor X2 UE Context Release has "
@@ -2372,6 +2409,11 @@ NrGnbRrc::GetTypeId()
                 "trace fired upon handover failure due to handover leaving timeout at source eNB",
                 MakeTraceSourceAccessor(&NrGnbRrc::m_handoverFailureLeavingTrace),
                 "ns3::NrGnbRrc::HandoverFailureTracedCallback")
+            .AddTraceSource("HandoverFailurePreparation",
+                            "trace fired upon handover failure due to handover preparation timeout "
+                            "(TRELOCprep) at source gNB",
+                            MakeTraceSourceAccessor(&NrGnbRrc::m_handoverFailurePreparationTrace),
+                            "ns3::NrGnbRrc::HandoverFailureTracedCallback")
             .AddTraceSource(
                 "HandoverFailureJoining",
                 "trace fired upon handover failure due to handover joining timeout at target eNB",
@@ -3064,6 +3106,28 @@ NrGnbRrc::HandoverJoiningTimeout(uint16_t rnti)
         m_x2SapProvider->SendHandoverPreparationFailure(msg);
         RemoveUe(rnti);
     }
+}
+
+void
+NrGnbRrc::HandoverPreparationTimeout(uint16_t rnti)
+{
+    NS_LOG_FUNCTION(this << rnti);
+    if (!HasUeManager(rnti))
+    {
+        return;
+    }
+    Ptr<NrUeManager> ueManager = GetUeManager(rnti);
+    if (ueManager->GetState() != NrUeManager::HANDOVER_PREPARATION)
+    {
+        return;
+    }
+    NS_LOG_INFO("no answer of the target to the handover request of RNTI " << rnti
+                                                                           << ": cancelled");
+    m_handoverFailurePreparationTrace(ueManager->GetImsi(),
+                                      rnti,
+                                      ComponentCarrierToCellId(ueManager->GetComponentCarrierId()));
+    m_x2SapProvider->SendHandoverCancel(ueManager->BuildHoCancelMsg());
+    ueManager->CancelHandoverPreparation();
 }
 
 void
