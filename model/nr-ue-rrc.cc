@@ -1678,6 +1678,11 @@ NrUeRrc::DoRecvRrcConnectionReconfiguration(NrRrcSap::RrcConnectionReconfigurati
             // completes; the entries are of no use meanwhile, as they are not evaluated.
             m_attemptCondReconfig = false;
             ClearVarConditionalReconfig();
+            // TS 38.331 clause 5.3.5.3: ltm-Config set to release
+            if (msg.ltmConfigRelease)
+            {
+                ReleaseLtmConfig();
+            }
             // daps-Config of the DRBs (TS 38.331 clause 5.3.5.5.2). The source connection is not
             // kept for them yet.
             m_dapsConfiguredDrbs.clear();
@@ -1713,6 +1718,15 @@ NrUeRrc::DoRecvRrcConnectionReconfiguration(NrRrcSap::RrcConnectionReconfigurati
             if (msg.haveConditionalReconfiguration)
             {
                 ApplyConditionalReconfiguration(msg.conditionalReconfiguration);
+            }
+            // TS 38.331 clause 5.3.5.3: ltm-Config set to release or to setup
+            if (msg.ltmConfigRelease)
+            {
+                ReleaseLtmConfig();
+            }
+            if (msg.haveLtmConfig)
+            {
+                ApplyLtmConfig(msg.ltmConfig);
             }
             NrRrcSap::RrcConnectionReconfigurationCompleted msg2{};
             msg2.rrcTransactionIdentifier = msg.rrcTransactionIdentifier;
@@ -3046,6 +3060,55 @@ NrUeRrc::IsAttemptCondReconfigConfigured() const
     return m_attemptCondReconfig;
 }
 
+void
+NrUeRrc::ApplyLtmConfig(const NrRrcSap::LtmConfig& ltmConfig)
+{
+    NS_LOG_FUNCTION(this << ltmConfig.ltmCandidateToReleaseList.size()
+                         << ltmConfig.ltmCandidateToAddModList.size());
+    // TS 38.331 clause 5.3.5.18.2: LTM candidate configuration release
+    for (uint8_t ltmCandidateId : ltmConfig.ltmCandidateToReleaseList)
+    {
+        m_ltmCandidates.erase(ltmCandidateId);
+    }
+    // Clause 5.3.5.18.3: LTM candidate configuration addition/modification. The candidate
+    // configuration is stored, not applied.
+    for (const auto& candidate : ltmConfig.ltmCandidateToAddModList)
+    {
+        LtmCandidateEntry& entry = m_ltmCandidates[candidate.ltmCandidateId];
+        entry.pci = candidate.ltmCandidatePci;
+        if (candidate.ltmCandidateConfig)
+        {
+            entry.config = candidate.ltmCandidateConfig;
+        }
+        entry.haveNoResetId = candidate.haveLtmNoResetId;
+        entry.noResetId = candidate.ltmNoResetId;
+        NS_ABORT_MSG_IF(!entry.config || !entry.config->haveMobilityControlInfo,
+                        "LTM candidate " << +candidate.ltmCandidateId
+                                         << " without a reconfiguration with sync");
+        NS_LOG_INFO("IMSI " << m_imsi << " stored the LTM candidate " << +candidate.ltmCandidateId
+                            << " for cell " << entry.pci);
+    }
+}
+
+void
+NrUeRrc::ReleaseLtmConfig()
+{
+    NS_LOG_FUNCTION(this);
+    // TS 38.331 clause 5.3.5.18.7
+    m_ltmCandidates.clear();
+}
+
+std::map<uint8_t, uint16_t>
+NrUeRrc::GetLtmCandidateCells() const
+{
+    std::map<uint8_t, uint16_t> cells;
+    for (const auto& [ltmCandidateId, entry] : m_ltmCandidates)
+    {
+        cells[ltmCandidateId] = entry.pci;
+    }
+    return cells;
+}
+
 std::set<uint8_t>
 NrUeRrc::GetDapsConfiguredDrbs() const
 {
@@ -4363,6 +4426,8 @@ NrUeRrc::LeaveConnectedMode()
     // TS 38.331 clause 5.3.11: the stored conditional reconfigurations are removed
     m_attemptCondReconfig = false;
     ClearVarConditionalReconfig();
+    // and so is ltm-Config, with every other radio resource
+    ReleaseLtmConfig();
     ResetRlfParams();
 
     for (auto measIdIt = m_varMeasConfig.measIdList.begin();

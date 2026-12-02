@@ -339,6 +339,12 @@ class NR_EXPORT NrUeRrc : public Object
     std::set<uint8_t> GetDapsConfiguredDrbs() const;
 
     /**
+     * @return the LTM candidate configurations that the UE stores (TS 38.331 clause 5.3.5.18):
+     * for each ltm-CandidateId, the physical cell identity of the candidate cell
+     */
+    std::map<uint8_t, uint16_t> GetLtmCandidateCells() const;
+
+    /**
      *
      *
      * @param val true if RLC SM is to be used, false if RLC UM/AM are to be used
@@ -839,6 +845,22 @@ class NR_EXPORT NrUeRrc : public Object
      * Remove every entry of VarConditionalReconfig.
      */
     void ClearVarConditionalReconfig();
+
+    /**
+     * Perform the actions upon reception of ltm-Config set to setup (TS 38.331 clauses
+     * 5.3.5.18.1 to 5.3.5.18.3): release, addition and modification of the stored LTM
+     * candidate configurations. A candidate configuration is stored, not applied: the UE does
+     * not perform an LTM cell switch yet.
+     *
+     * @param ltmConfig the LTM-Config IE
+     */
+    void ApplyLtmConfig(const NrRrcSap::LtmConfig& ltmConfig);
+
+    /**
+     * Release ltm-Config: every stored LTM candidate configuration (TS 38.331 clause
+     * 5.3.5.18.7).
+     */
+    void ReleaseLtmConfig();
 
     /**
      * @brief Keep the given measurement result as the latest measurement figures,
@@ -1374,6 +1396,19 @@ class NR_EXPORT NrUeRrc : public Object
     std::map<uint8_t, CondReconfigEntry> m_varConditionalReconfig;
     bool m_attemptCondReconfig{false};      ///< attemptCondReconfig is configured
     std::set<uint8_t> m_dapsConfiguredDrbs; ///< DRBs with daps-Config in the last handover command
+
+    /// A stored LTM candidate configuration (TS 38.331 clause 5.3.5.18.3)
+    struct LtmCandidateEntry
+    {
+        uint16_t pci{0}; ///< ltm-CandidatePCI
+        /// ltm-CandidateConfig
+        std::shared_ptr<const NrRrcSap::RrcConnectionReconfiguration> config;
+        bool haveNoResetId{false}; ///< ltm-NoResetID is present
+        uint8_t noResetId{1};      ///< ltm-NoResetID
+    };
+
+    /// The stored LTM candidate configurations, by ltm-CandidateId
+    std::map<uint8_t, LtmCandidateEntry> m_ltmCandidates;
 
     /**
      * @brief Cell<->carrier bookkeeping: maps a discovered cell ID to the

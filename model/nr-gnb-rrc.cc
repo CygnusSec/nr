@@ -730,6 +730,7 @@ NrUeManager::ScheduleRrcConnectionReconfiguration()
         m_pendingRrcConnectionReconfiguration = false;
         NrRrcSap::RrcConnectionReconfiguration msg = BuildRrcConnectionReconfiguration();
         AddConditionalReconfiguration(msg);
+        AddLtmConfig(msg);
         m_rrc->m_rrcSapUser->SendRrcConnectionReconfiguration(m_rnti, msg);
         RecordDataRadioBearersToBeStarted();
         SwitchToState(CONNECTION_RECONFIGURATION);
@@ -740,6 +741,286 @@ NrUeManager::ScheduleRrcConnectionReconfiguration()
         NS_FATAL_ERROR("method unexpected in state " << ToString(m_state));
         break;
     }
+}
+
+void
+NrUeManager::ConfigureLtm()
+{
+    NS_LOG_FUNCTION(this << m_rnti);
+    if (!m_rrc->m_enableLtm || m_state != CONNECTED_NORMALLY)
+    {
+        return;
+    }
+    if (m_ltmCandidates.empty())
+    {
+        const uint16_t servingCellId = m_rrc->ComponentCarrierToCellId(m_componentCarrierId);
+        for (const auto& [candidateId, cellId] : m_rrc->GetLtmCandidateCellsOf(m_imsi))
+        {
+            // The UE needs no candidate configuration of the cell that serves it
+            if (cellId != servingCellId)
+            {
+                m_ltmCandidates[candidateId].cellId = cellId;
+            }
+        }
+        if (m_ltmCandidates.empty())
+        {
+            return;
+        }
+    }
+    const std::set<uint8_t> drbIds = GetDrbIds();
+    const bool anyPrepared =
+        std::any_of(m_ltmCandidates.begin(), m_ltmCandidates.end(), [](const auto& c) {
+            return c.second.state != LtmCandidate::NOT_PREPARED;
+        });
+    if (anyPrepared && drbIds != m_ltmPreparedDrbs)
+    {
+        // The candidate configurations have to hold the radio bearers of the UE (TS 38.331
+        // clause 5.3.5.18.6, NOTE 00): they are prepared again
+        ReleaseLtmCandidates();
+    }
+    m_ltmPreparedDrbs = drbIds;
+
+    for (auto& [candidateId, candidate] : m_ltmCandidates)
+    {
+        if (candidate.state != LtmCandidate::NOT_PREPARED)
+        {
+            continue;
+        }
+        if (m_rrc->m_xnNeighbourCellIds.count(candidate.cellId) == 0)
+        {
+            NS_LOG_WARN("No Xn interface to cell " << candidate.cellId
+                                                   << ": it cannot be an LTM candidate");
+            continue;
+        }
+        if (candidate.prepAttempts >= 3)
+        {
+            continue;
+        }
+        candidate.prepAttempts++;
+        NrEpcXnSapProvider::HandoverRequestParams params = BuildHandoverRequest(candidate.cellId);
+        params.haveLtmInformation = true;
+        for (const auto& [id, other] : m_ltmCandidates)
+        {
+            params.ltmConfigIdMapping.emplace_back(id, other.cellId);
+        }
+        NS_LOG_INFO("LTM: preparing candidate " << +candidateId << " in cell " << candidate.cellId
+                                                << " for RNTI " << m_rnti);
+        candidate.state = LtmCandidate::PREPARING;
+        candidate.prepTimeout = Simulator::Schedule(m_rrc->m_handoverPreparationTimeoutDuration,
+                                                    &NrGnbRrc::LtmPreparationTimeout,
+                                                    m_rrc,
+                                                    m_rnti,
+                                                    candidateId);
+        m_rrc->m_xnSapProvider->SendHandoverRequest(params);
+    }
+    LtmPreparationDone();
+}
+
+void
+NrUeManager::RecvLtmHandoverRequestAck(NrEpcXnSapUser::HandoverRequestAckParams params)
+{
+    NS_LOG_FUNCTION(this << params.targetCellId);
+    auto it = std::find_if(m_ltmCandidates.begin(), m_ltmCandidates.end(), [&params](auto& c) {
+        return c.second.cellId == params.targetCellId && c.second.state == LtmCandidate::PREPARING;
+    });
+    std::set<uint8_t> admittedDrbs;
+    for (const auto& bearer : params.admittedBearers)
+    {
+        admittedDrbs.insert(nr::Qfi2Drbid(bearer.erabId));
+    }
+    if (it == m_ltmCandidates.end() || admittedDrbs != GetDrbIds())
+    {
+        // The answer to a preparation that was given up, or made for other radio bearers
+        // than the UE has now: the context that the cell prepared is released
+        NS_LOG_INFO("LTM: releasing the stale candidate of cell " << params.targetCellId);
+        NrEpcXnSap::HandoverCancelParams msg = BuildHoCancelMsg();
+        msg.newGnbUeXnapId = params.newGnbUeXnapId;
+        msg.targetCellId = params.targetCellId;
+        msg.cause = NrEpcXnSap::ProcedureCancelled;
+        m_rrc->m_xnSapProvider->SendHandoverCancel(msg);
+        return;
+    }
+    LtmCandidate& candidate = it->second;
+    candidate.prepTimeout.Cancel();
+    candidate.targetXnapId = params.newGnbUeXnapId;
+    candidate.cfraPreambleId = params.ltmCfraPreambleId;
+    candidate.config = std::make_shared<const NrRrcSap::RrcConnectionReconfiguration>(
+        m_rrc->m_rrcSapUser->DecodeHandoverCommand(params.rrcContext));
+    NS_ASSERT(candidate.config->haveMobilityControlInfo);
+    candidate.state = LtmCandidate::PREPARED;
+    NS_LOG_INFO("LTM: candidate " << +it->first << " in cell " << candidate.cellId
+                                  << " prepared for RNTI " << m_rnti << ", C-RNTI "
+                                  << candidate.targetXnapId);
+    LtmPreparationDone();
+}
+
+void
+NrUeManager::LtmPreparationTimeout(uint8_t candidateId)
+{
+    NS_LOG_FUNCTION(this << +candidateId);
+    auto it = m_ltmCandidates.find(candidateId);
+    if (it == m_ltmCandidates.end() || it->second.state != LtmCandidate::PREPARING)
+    {
+        return;
+    }
+    NS_LOG_INFO("LTM: no answer from the candidate cell " << it->second.cellId);
+    // The Target NG-RAN node UE XnAP ID is not known (0 here)
+    NrEpcXnSap::HandoverCancelParams msg = BuildHoCancelMsg();
+    msg.newGnbUeXnapId = 0;
+    msg.targetCellId = it->second.cellId;
+    msg.cause = NrEpcXnSap::TXnRelocPrepExpiry;
+    m_rrc->m_xnSapProvider->SendHandoverCancel(msg);
+    it->second.state = LtmCandidate::NOT_PREPARED;
+    if (!m_ltmRetryEvent.IsPending())
+    {
+        m_ltmRetryEvent = Simulator::Schedule(m_rrc->m_ltmPreparationRetry,
+                                              &NrGnbRrc::ConfigureLtm,
+                                              m_rrc,
+                                              m_rnti);
+    }
+    LtmPreparationDone();
+}
+
+void
+NrUeManager::LtmPreparationDone()
+{
+    NS_LOG_FUNCTION(this);
+    bool anyPrepared = false;
+    for (const auto& [candidateId, candidate] : m_ltmCandidates)
+    {
+        if (candidate.state == LtmCandidate::PREPARING)
+        {
+            return;
+        }
+        anyPrepared = anyPrepared || candidate.state == LtmCandidate::PREPARED;
+    }
+    if (!anyPrepared)
+    {
+        return;
+    }
+    // TS 38.300 clause 9.2.3.5.2, step 2
+    if (m_state == CONNECTED_NORMALLY || m_state == CONNECTION_RECONFIGURATION)
+    {
+        ScheduleRrcConnectionReconfiguration();
+    }
+    else
+    {
+        m_pendingRrcConnectionReconfiguration = true;
+    }
+}
+
+void
+NrUeManager::AddLtmConfig(NrRrcSap::RrcConnectionReconfiguration& msg)
+{
+    NS_LOG_FUNCTION(this);
+    if (!m_rrc->m_enableLtm || GetDrbIds() != m_ltmPreparedDrbs)
+    {
+        return;
+    }
+    NrRrcSap::LtmConfig ltmConfig;
+    // Every cell of the model has its own RLC entities (it stands for a gNB-DU), so each
+    // candidate has its own ltm-NoResetID. The serving cell, which is not a candidate, takes
+    // the value that no candidate has.
+    ltmConfig.haveLtmServingCellNoResetId = true;
+    ltmConfig.ltmServingCellNoResetId = NrRrcSap::MAX_NROF_LTM_CONFIGS + 1;
+    for (auto& [candidateId, candidate] : m_ltmCandidates)
+    {
+        if (candidate.state == LtmCandidate::PREPARING)
+        {
+            return;
+        }
+        if (candidate.state != LtmCandidate::PREPARED)
+        {
+            continue;
+        }
+        NrRrcSap::LtmCandidate entry;
+        entry.ltmCandidateId = candidateId + 1;
+        entry.ltmCandidatePci = candidate.cellId;
+        entry.ltmCandidateConfig = candidate.config;
+        entry.haveLtmNoResetId = true;
+        entry.ltmNoResetId = candidateId + 1;
+        ltmConfig.ltmCandidateToAddModList.push_back(entry);
+    }
+    if (ltmConfig.ltmCandidateToAddModList.empty())
+    {
+        return;
+    }
+    for (auto& [candidateId, candidate] : m_ltmCandidates)
+    {
+        if (candidate.state == LtmCandidate::PREPARED)
+        {
+            NS_LOG_INFO("LTM: configuring candidate "
+                        << +candidateId << " (cell " << candidate.cellId << ") in RNTI " << m_rnti);
+            candidate.state = LtmCandidate::CONFIGURED;
+        }
+    }
+    msg.haveLtmConfig = true;
+    msg.ltmConfig = ltmConfig;
+    m_rrc->m_ltmCandidateConfiguredTrace(m_imsi,
+                                         m_rrc->ComponentCarrierToCellId(m_componentCarrierId),
+                                         m_rnti,
+                                         ltmConfig.ltmCandidateToAddModList.size());
+}
+
+void
+NrUeManager::ReleaseLtmCandidates()
+{
+    NS_LOG_FUNCTION(this);
+    m_ltmRetryEvent.Cancel();
+    for (auto& [candidateId, candidate] : m_ltmCandidates)
+    {
+        candidate.prepTimeout.Cancel();
+        if (candidate.state != LtmCandidate::NOT_PREPARED)
+        {
+            NS_LOG_INFO("LTM: releasing candidate " << +candidateId << " in cell "
+                                                    << candidate.cellId);
+            NrEpcXnSap::HandoverCancelParams msg = BuildHoCancelMsg();
+            // The UE XnAP ID that the cell allocated is not known before its acknowledgement
+            msg.newGnbUeXnapId =
+                candidate.state == LtmCandidate::PREPARING ? 0 : candidate.targetXnapId;
+            msg.targetCellId = candidate.cellId;
+            msg.cause = NrEpcXnSap::ProcedureCancelled;
+            m_rrc->m_xnSapProvider->SendHandoverCancel(msg);
+        }
+        candidate.state = LtmCandidate::NOT_PREPARED;
+        candidate.targetXnapId = 0;
+    }
+}
+
+void
+NrUeManager::SetLtmTarget()
+{
+    NS_LOG_FUNCTION(this);
+    NS_ASSERT_MSG(m_state == HANDOVER_JOINING, "unexpected state " << ToString(m_state));
+    m_ltmTarget = true;
+}
+
+bool
+NrUeManager::IsLtmTarget() const
+{
+    return m_ltmTarget;
+}
+
+std::map<uint8_t, std::pair<uint16_t, bool>>
+NrUeManager::GetLtmCandidateCells() const
+{
+    std::map<uint8_t, std::pair<uint16_t, bool>> cells;
+    for (const auto& [candidateId, candidate] : m_ltmCandidates)
+    {
+        cells[candidateId] = {candidate.cellId, candidate.state == LtmCandidate::CONFIGURED};
+    }
+    return cells;
+}
+
+std::set<uint8_t>
+NrUeManager::GetDrbIds() const
+{
+    std::set<uint8_t> drbIds;
+    for (const auto& [drbId, drbInfo] : m_drbMap)
+    {
+        drbIds.insert(drbId);
+    }
+    return drbIds;
 }
 
 void
@@ -827,6 +1108,9 @@ NrUeManager::PrepareHandover(uint16_t cellId)
         {
             m_pendingRrcConnectionReconfiguration = true;
         }
+        // The LTM candidates were prepared for this serving cell. The target of the handover
+        // releases ltm-Config and configures its own (TS 38.300 clause 9.2.3.5.1).
+        ReleaseLtmCandidates();
 
         // Inter-gNB aka Xn handover
         NS_LOG_DEBUG("Inter-gNB handover (i.e., Xn) for cellId " << cellId);
@@ -899,6 +1183,11 @@ NrUeManager::RecvHandoverRequestAck(NrEpcXnSapUser::HandoverRequestAckParams par
     if (params.haveChoInformationAck)
     {
         RecvChoHandoverRequestAck(params);
+        return;
+    }
+    if (params.haveLtmInformation)
+    {
+        RecvLtmHandoverRequestAck(params);
         return;
     }
     if (m_state != HANDOVER_PREPARATION)
@@ -1543,6 +1832,24 @@ NrUeManager::RecvHandoverPreparationFailure(uint16_t cellId)
                                          cellId);
         return;
     }
+    auto ltmIt = std::find_if(m_ltmCandidates.begin(), m_ltmCandidates.end(), [cellId](auto& c) {
+        return c.second.cellId == cellId && c.second.state == LtmCandidate::PREPARING;
+    });
+    if (ltmIt != m_ltmCandidates.end())
+    {
+        NS_LOG_INFO("LTM: cell " << cellId << " rejected the preparation for RNTI " << m_rnti);
+        ltmIt->second.prepTimeout.Cancel();
+        ltmIt->second.state = LtmCandidate::NOT_PREPARED;
+        if (!m_ltmRetryEvent.IsPending())
+        {
+            m_ltmRetryEvent = Simulator::Schedule(m_rrc->m_ltmPreparationRetry,
+                                                  &NrGnbRrc::ConfigureLtm,
+                                                  m_rrc,
+                                                  m_rnti);
+        }
+        LtmPreparationDone();
+        return;
+    }
     switch (m_state)
     {
     case HANDOVER_PREPARATION:
@@ -2138,6 +2445,11 @@ NrUeManager::CancelPendingEvents()
     {
         candidate.prepTimeout.Cancel();
     }
+    m_ltmRetryEvent.Cancel();
+    for (auto& [candidateId, candidate] : m_ltmCandidates)
+    {
+        candidate.prepTimeout.Cancel();
+    }
 }
 
 NrEpcXnSap::HandoverPreparationFailureParams
@@ -2392,6 +2704,10 @@ NrUeManager::SwitchToState(State newState)
         if (m_pendingStartDataRadioBearers && m_caSupportConfigured)
         {
             StartDataRadioBearers();
+        }
+        if (m_rrc->m_enableLtm)
+        {
+            Simulator::ScheduleNow(&NrGnbRrc::ConfigureLtm, m_rrc, m_rnti);
         }
     }
     break;
@@ -2700,8 +3016,9 @@ NrGnbRrc::GetTypeId()
                           "TXnRELOCprep: after sending a handover request over Xn, if "
                           "the target answers neither with an acknowledgement nor "
                           "with a preparation failure, the handover is cancelled and "
-                          "the UE stays in the source cell. The preparation of a "
-                          "conditional handover candidate has the same time limit.",
+                          "the UE stays in the source cell. The preparation of a conditional "
+                          "handover candidate or of an LTM candidate cell has the same "
+                          "time limit.",
                           TimeValue(MilliSeconds(1000)),
                           MakeTimeAccessor(&NrGnbRrc::m_handoverPreparationTimeoutDuration),
                           MakeTimeChecker())
@@ -2745,6 +3062,21 @@ NrGnbRrc::GetTypeId()
                           BooleanValue(false),
                           MakeBooleanAccessor(&NrGnbRrc::m_dapsHandover),
                           MakeBooleanChecker())
+            .AddAttribute("EnableLtm",
+                          "Prepare LTM (L1/L2 triggered mobility, TS 38.300 clause 9.2.3.5): the "
+                          "gNB prepares the LTM candidate cells of its UEs (AddLtmCandidate) over "
+                          "Xn and gives the UEs the candidate configurations with an "
+                          "RRCReconfiguration (ltm-Config). The candidate cells have to enable it "
+                          "too. Only this preparation is modelled: no cell switch is commanded.",
+                          BooleanValue(false),
+                          MakeBooleanAccessor(&NrGnbRrc::m_enableLtm),
+                          MakeBooleanChecker())
+            .AddAttribute("LtmPreparationRetry",
+                          "Delay before the preparation of an LTM candidate cell that failed is "
+                          "requested again (at most three times).",
+                          TimeValue(MilliSeconds(200)),
+                          MakeTimeAccessor(&NrGnbRrc::m_ltmPreparationRetry),
+                          MakeTimeChecker())
             .AddAttribute("AdmitHandoverRequest",
                           "Whether to admit an Xn handover request from another eNB",
                           BooleanValue(true),
@@ -2878,6 +3210,12 @@ NrGnbRrc::GetTypeId()
                             "candidate cell ID)",
                             MakeTraceSourceAccessor(&NrGnbRrc::m_choCandidateCancelTrace),
                             "ns3::NrGnbRrc::HandoverStartTracedCallback")
+            .AddTraceSource("LtmCandidateConfigured",
+                            "trace fired on the serving gNB when it sends a UE the "
+                            "configurations of LTM candidates, TS 38.331 clause 5.3.5.18 (IMSI, "
+                            "cell ID, RNTI, number of candidate configurations)",
+                            MakeTraceSourceAccessor(&NrGnbRrc::m_ltmCandidateConfiguredTrace),
+                            "ns3::NrGnbRrc::LtmCandidateConfiguredTracedCallback")
             .AddTraceSource(
                 "XnDataForwardingDrop",
                 "trace fired when a UE-data packet forwarded over Xn-U is dropped because no "
@@ -3582,6 +3920,26 @@ NrGnbRrc::CancelChoTarget(uint16_t rnti, uint16_t cause)
 }
 
 void
+NrGnbRrc::LtmPreparationTimeout(uint16_t rnti, uint8_t candidateId)
+{
+    NS_LOG_FUNCTION(this << rnti << +candidateId);
+    if (HasUeManager(rnti))
+    {
+        GetUeManager(rnti)->LtmPreparationTimeout(candidateId);
+    }
+}
+
+void
+NrGnbRrc::ConfigureLtm(uint16_t rnti)
+{
+    NS_LOG_FUNCTION(this << rnti);
+    if (HasUeManager(rnti))
+    {
+        GetUeManager(rnti)->ConfigureLtm();
+    }
+}
+
+void
 NrGnbRrc::HandoverJoiningTimeout(uint16_t rnti)
 {
     NS_LOG_FUNCTION(this << rnti);
@@ -3664,6 +4022,34 @@ NrGnbRrc::SetDapsExcludedDrbs(const std::set<uint8_t>& drbIds)
 {
     NS_LOG_FUNCTION(this << drbIds.size());
     m_dapsExcludedDrbs = drbIds;
+}
+
+void
+NrGnbRrc::AddLtmCandidate(uint8_t candidateId, uint16_t cellId, uint64_t imsi)
+{
+    NS_LOG_FUNCTION(this << +candidateId << cellId << imsi);
+    NS_ABORT_MSG_IF(candidateId >= NrRrcSap::MAX_NROF_LTM_CONFIGS,
+                    "The Target Configuration ID of an LTM candidate is 0.."
+                        << NrRrcSap::MAX_NROF_LTM_CONFIGS - 1);
+    m_ltmCandidateCells[imsi][candidateId] = cellId;
+}
+
+std::map<uint8_t, uint16_t>
+NrGnbRrc::GetLtmCandidateCellsOf(uint64_t imsi) const
+{
+    std::map<uint8_t, uint16_t> cells;
+    for (uint64_t key : {uint64_t{0}, imsi})
+    {
+        auto it = m_ltmCandidateCells.find(key);
+        if (it != m_ltmCandidateCells.end())
+        {
+            for (const auto& [candidateId, cellId] : it->second)
+            {
+                cells[candidateId] = cellId;
+            }
+        }
+    }
+    return cells;
 }
 
 void
@@ -3985,6 +4371,7 @@ NrGnbRrc::DoRecvHandoverRequest(NrEpcXnSapUser::HandoverRequestParams req)
         // handover is accepted if this gNB supports it and the DRB has a PDCP entity (never
         // for a conditional handover candidate, TS 38.300 clause 9.2.3.4.2, NOTE 1a)
         i.dapsAccepted = it->dapsRequest && m_dapsHandover && !req.haveChoInformationRequest &&
+                         !req.haveLtmInformation &&
                          GetRlcType(it->erabLevelQosParameters) != NrRlcSm::GetTypeId();
         if (i.dapsAccepted)
         {
@@ -4018,6 +4405,22 @@ NrGnbRrc::DoRecvHandoverRequest(NrEpcXnSapUser::HandoverRequestParams req)
     handoverCommand.mobilityControlInfo.radioResourceConfigCommon.rachConfigCommon.txFailParam
         .connEstFailCount = rc.connEstFailCount;
 
+    if (req.haveLtmInformation)
+    {
+        // The contention-free preamble of an LTM cell switch goes in the LTM Cell Switch
+        // Command MAC CE (TS 38.321 clause 6.1.3.75), not in the candidate configuration,
+        // which the UE keeps for later switches
+        handoverCommand.mobilityControlInfo.haveRachConfigDedicated = false;
+        ackParams.haveLtmInformation = true;
+        ackParams.ltmCfraPreambleId = anrcrv.raPreambleId;
+        ueManager->SetLtmTarget();
+    }
+    else if (m_enableLtm)
+    {
+        // The LTM candidates of the UE were prepared for the source cell
+        handoverCommand.ltmConfigRelease = true;
+    }
+
     Ptr<Packet> encodedHandoverCommand = m_rrcSapUser->EncodeHandoverCommand(handoverCommand);
 
     ackParams.rrcContext = encodedHandoverCommand;
@@ -4036,6 +4439,10 @@ NrGnbRrc::DoRecvHandoverRequest(NrEpcXnSapUser::HandoverRequestParams req)
         // The UE comes when its execution condition is fulfilled, if ever: the handover joining
         // timeout does not apply (TS 38.300 clause 9.2.3.4.2, step 8)
         ueManager->SetChoTarget();
+    }
+    else if (req.haveLtmInformation)
+    {
+        // The UE comes when it is commanded to, if ever (TS 38.300 clause 9.2.3.5.2, step 6)
     }
     else
     {
@@ -4057,7 +4464,7 @@ NrGnbRrc::DoRecvHandoverRequestAck(NrEpcXnSapUser::HandoverRequestAckParams para
     NS_LOG_LOGIC("targetCellId = " << params.targetCellId);
 
     uint16_t rnti = params.oldGnbUeXnapId;
-    if (params.haveChoInformationAck && !HasUeManager(rnti))
+    if ((params.haveChoInformationAck || params.haveLtmInformation) && !HasUeManager(rnti))
     {
         // The UE was released while a conditional handover candidate was being prepared; the
         // candidate was cancelled then (TS 38.423 clause 8.2.1.3)
@@ -4234,7 +4641,7 @@ NrGnbRrc::DoRecvHandoverCancel(NrEpcXnSapUser::HandoverCancelParams params)
         return;
     }
     Ptr<NrUeManager> ueManager = GetUeManager(rnti);
-    if (ueManager->IsChoTarget())
+    if (ueManager->IsChoTarget() || ueManager->IsLtmTarget())
     {
         if (ueManager->GetState() != NrUeManager::HANDOVER_JOINING ||
             ueManager->GetSourceCellId() != params.sourceCellId ||
@@ -4625,6 +5032,8 @@ NrGnbRrc::RemoveUe(uint16_t rnti)
     // A UE that is released takes its conditional handover candidates with it: their
     // resources in the neighbour cells are freed (TS 38.423 clause 8.2.3)
     it->second->CancelChoCandidates(NrEpcXnSap::ProcedureCancelled, false);
+    // and its LTM candidates
+    it->second->ReleaseLtmCandidates();
     // cancel pending events
     it->second->CancelPendingEvents();
     // fire trace upon connection release

@@ -69,6 +69,39 @@ serving the UE. The end-to-end handover procedure
 (including inter-numerology handover and the BWP switch) is described in the
 :doc:`RRC <rrc-layer>` section.
 
+Preparation of conditional handover, DAPS handover and LTM
+==========================================================
+Besides the messages of the basic handover, ``NrEpcXn`` encodes the Xn-AP messages and information
+elements that conditional handover (CHO), DAPS handover and LTM use: the Conditional Handover
+Information, the DAPS Request and Response Information and the LTM information of ``HANDOVER
+REQUEST`` and ``HANDOVER REQUEST ACKNOWLEDGE``, and the messages ``HANDOVER SUCCESS``,
+``CONDITIONAL HANDOVER CANCEL``, ``EARLY STATUS TRANSFER`` and the LTM information and
+configuration update. The interface also carries ``RETRIEVE UE CONTEXT`` and ``S-NODE ADDITION``.
+
+The gNB RRC implements the preparation phase of the three procedures. It ends when the UE holds
+the configuration: the UE does not execute a conditional handover or an LTM cell switch, and a
+handover negotiated with DAPS is performed as one without it.
+
+* Conditional handover (TS 38.300 clause 9.2.3.4.2, steps 2 to 6). ``NrConditionalHandoverAlgorithm``
+  selects the candidate cells from the measurement reports and their execution condition, one or
+  two conditional events (condEventA3, condEventA4 or condEventA5). For each candidate the source
+  sends a ``HANDOVER REQUEST`` with the Conditional Handover Information Request, and once
+  acknowledged it sends the UE an RRCReconfiguration with the conditional reconfiguration, which
+  the UE stores in VarConditionalReconfig. The candidate gNB keeps the UE context without the
+  handover joining timeout, for ``NrGnbRrc::ChoCandidateValidity`` if set, after which it releases
+  it with a ``CONDITIONAL HANDOVER CANCEL``. The source cancels the candidates with a ``HANDOVER
+  CANCEL`` when the UE is released or handed over, or when its bearers change. The trace sources
+  ``ChoPreparation``, ``ChoConfigured`` and ``ChoCandidateCancel`` of ``NrGnbRrc`` follow the
+  candidates.
+* DAPS handover (TS 38.300 clause 9.2.3.2.1, steps 3 to 6). With ``NrGnbRrc::DapsHandover`` the
+  source requests DAPS for the DRBs that have a PDCP entity, the target accepts the requests and
+  signals ``daps-Config`` for the accepted DRBs in the handover command.
+* LTM (TS 38.300 clause 9.2.3.5.2, steps 1 and 2). With ``NrGnbRrc::EnableLtm`` the serving gNB
+  prepares the candidate cells added with ``NrGnbRrc::AddLtmCandidate()`` for each connected UE,
+  with a ``HANDOVER REQUEST`` that carries the LTM information, and gives the UE the candidate
+  configurations with one RRCReconfiguration (``ltm-Config``). The candidates are released when
+  the UE is released or handed over; the handover command then releases ``ltm-Config`` in the UE.
+
 The NR-specific change on Xn is, as elsewhere, the QoS vocabulary: the bearer-setup item carries an
 ``NrQosFlow`` (with its 5QI) instead of an ``EpsBearer`` (with its QCI); the on-wire layout is
 unchanged.

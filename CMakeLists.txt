@@ -570,6 +570,7 @@ set(test_sources
     test/nr-test-conditional-handover-algorithm.cc
     test/nr-test-conditional-handover-preparation.cc
     test/nr-test-daps-handover-preparation.cc
+    test/nr-test-ltm-preparation.cc
     test/nr-test-xn-handover-measures.cc
     test/nr-test-xnap-conformance.cc
     test/nr-test-xnap-ltm-conformance.cc
