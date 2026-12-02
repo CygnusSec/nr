@@ -2564,8 +2564,8 @@ NrUeMeasurementsHandoverTestCase::DoRun()
     // Attach UE to serving gNB
     nrHelper->AttachToGnb(ueDevs.Get(0), nrDevs.Get(0));
 
-    // Add X2 interface
-    nrHelper->AddX2Interface(nrNodes);
+    // Add Xn interface
+    nrHelper->AddXnInterface(nrNodes);
 
     // Connect to trace sources in source gNB
     Config::Connect(

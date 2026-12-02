@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-only
 
-#include "ns3/nr-epc-x2-sap.h"
+#include "ns3/nr-epc-xn-sap.h"
 #include "ns3/nr-gnb-rrc.h"
 #include "ns3/packet.h"
 #include "ns3/test.h"
@@ -10,17 +10,17 @@
 #include <cstdint>
 
 /**
- * @file nr-x2-forwarding-drop-test.cc
+ * @file nr-xn-forwarding-drop-test.cc
  * @ingroup test
  *
- * @brief Unit test for the NrGnbRrc::X2DataForwardingDrop trace source.
+ * @brief Unit test for the NrGnbRrc::XnDataForwardingDrop trace source.
  *
- * During an inter-frequency handover, user-plane packets forwarded over X2-U
+ * During an inter-frequency handover, user-plane packets forwarded over Xn-U
  * can arrive at the target gNB outside the data-forwarding window: before the
  * target bearer is set up, or after it has been torn down at handover
- * completion. In that case NrGnbRrc has no X2-U TEID mapping for the packet and
+ * completion. In that case NrGnbRrc has no Xn-U TEID mapping for the packet and
  * drops it (rather than aborting the simulation). This test verifies that the
- * X2DataForwardingDrop trace fires for such an orphaned forwarded packet,
+ * XnDataForwardingDrop trace fires for such an orphaned forwarded packet,
  * carrying the source/target cell IDs and the TEID, so the condition can be
  * detected programmatically instead of by parsing logs.
  */
@@ -30,19 +30,19 @@ namespace ns3
 /**
  * @ingroup tests
  *
- * @brief Feeds an NrGnbRrc a forwarded X2-U packet with no registered TEID
+ * @brief Feeds an NrGnbRrc a forwarded Xn-U packet with no registered TEID
  * mapping and checks that the drop trace fires with the expected values.
  */
-class NrX2ForwardingDropTestCase : public TestCase
+class NrXnForwardingDropTestCase : public TestCase
 {
   public:
-    NrX2ForwardingDropTestCase();
+    NrXnForwardingDropTestCase();
 
   private:
     void DoRun() override;
 
     /**
-     * @brief Trace sink for the X2DataForwardingDrop trace source.
+     * @brief Trace sink for the XnDataForwardingDrop trace source.
      * @param sourceCellId the forwarding (source) cell
      * @param targetCellId the receiving (target) cell
      * @param gtpTeid the TEID of the dropped forwarded packet
@@ -60,13 +60,13 @@ class NrX2ForwardingDropTestCase : public TestCase
     uint32_t m_lastSize{0};   ///< last reported packet size
 };
 
-NrX2ForwardingDropTestCase::NrX2ForwardingDropTestCase()
-    : TestCase("X2-U forwarded data with no TEID mapping is dropped and traced")
+NrXnForwardingDropTestCase::NrXnForwardingDropTestCase()
+    : TestCase("Xn-U forwarded data with no TEID mapping is dropped and traced")
 {
 }
 
 void
-NrX2ForwardingDropTestCase::DropSink(uint16_t sourceCellId,
+NrXnForwardingDropTestCase::DropSink(uint16_t sourceCellId,
                                      uint16_t targetCellId,
                                      uint32_t gtpTeid,
                                      Ptr<const Packet> packet)
@@ -79,27 +79,27 @@ NrX2ForwardingDropTestCase::DropSink(uint16_t sourceCellId,
 }
 
 void
-NrX2ForwardingDropTestCase::DoRun()
+NrXnForwardingDropTestCase::DoRun()
 {
     Ptr<NrGnbRrc> rrc = CreateObject<NrGnbRrc>();
 
     bool connected =
-        rrc->TraceConnectWithoutContext("X2DataForwardingDrop",
-                                        MakeCallback(&NrX2ForwardingDropTestCase::DropSink, this));
-    NS_TEST_ASSERT_MSG_EQ(connected, true, "could not connect to the X2DataForwardingDrop trace");
+        rrc->TraceConnectWithoutContext("XnDataForwardingDrop",
+                                        MakeCallback(&NrXnForwardingDropTestCase::DropSink, this));
+    NS_TEST_ASSERT_MSG_EQ(connected, true, "could not connect to the XnDataForwardingDrop trace");
 
-    NrEpcX2SapUser* x2SapUser = rrc->GetEpcX2SapUser();
-    NS_TEST_ASSERT_MSG_EQ(x2SapUser != nullptr, true, "NrGnbRrc must expose an X2 SAP user");
+    NrEpcXnSapUser* xnSapUser = rrc->GetEpcXnSapUser();
+    NS_TEST_ASSERT_MSG_EQ(xnSapUser != nullptr, true, "NrGnbRrc must expose an Xn SAP user");
 
-    // No X2-U TEID mapping has been registered on this fresh RRC, so any
+    // No Xn-U TEID mapping has been registered on this fresh RRC, so any
     // forwarded packet is "outside the forwarding window" and must be dropped.
-    NrEpcX2SapUser::UeDataParams params;
+    NrEpcXnSapUser::UeDataParams params;
     params.sourceCellId = 1;
     params.targetCellId = 2;
     params.gtpTeid = 12345;
     params.ueData = Create<Packet>(100);
 
-    x2SapUser->RecvUeData(params);
+    xnSapUser->RecvUeData(params);
 
     NS_TEST_ASSERT_MSG_EQ(m_dropCount, 1, "drop trace should fire once for the unknown TEID");
     NS_TEST_ASSERT_MSG_EQ(m_lastSource, 1, "traced source cell id mismatch");
@@ -113,20 +113,20 @@ NrX2ForwardingDropTestCase::DoRun()
 /**
  * @ingroup tests
  *
- * @brief Test suite for the NrGnbRrc X2-U forwarded-data drop trace.
+ * @brief Test suite for the NrGnbRrc Xn-U forwarded-data drop trace.
  */
-class NrX2ForwardingDropTestSuite : public TestSuite
+class NrXnForwardingDropTestSuite : public TestSuite
 {
   public:
-    NrX2ForwardingDropTestSuite();
+    NrXnForwardingDropTestSuite();
 };
 
-NrX2ForwardingDropTestSuite::NrX2ForwardingDropTestSuite()
-    : TestSuite("nr-x2-forwarding-drop", Type::UNIT)
+NrXnForwardingDropTestSuite::NrXnForwardingDropTestSuite()
+    : TestSuite("nr-xn-forwarding-drop", Type::UNIT)
 {
-    AddTestCase(new NrX2ForwardingDropTestCase(), Duration::QUICK);
+    AddTestCase(new NrXnForwardingDropTestCase(), Duration::QUICK);
 }
 
-static NrX2ForwardingDropTestSuite g_nrX2ForwardingDropTestSuite; ///< the test suite instance
+static NrXnForwardingDropTestSuite g_nrXnForwardingDropTestSuite; ///< the test suite instance
 
 } // namespace ns3

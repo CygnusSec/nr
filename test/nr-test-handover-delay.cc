@@ -11,7 +11,7 @@
  * @ingroup test
  * @file nr-test-handover-delay.cc
  *
- * @brief Test suite (nr-handover-delay) verifying X2 handover latency and the handover delay
+ * @brief Test suite (nr-handover-delay) verifying Xn handover latency and the handover delay
  * attributes. NrHandoverDelayTestCase places a UE halfway between two gNBs 1000 m apart,
  * attaches it to the first one, and issues an explicit handover request at a configurable time;
  * the RRC HandoverStart/HandoverEndOk traces on the UE and gNB sides must show that the handover
@@ -235,7 +235,7 @@ NrHandoverDelayTestCase::DoRun()
                     MakeCallback(&NrHandoverDelayTestCase::GnbHandoverEndOkCallback, this));
 
     // Prepare handover.
-    nrHelper->AddX2Interface(gnbNodes);
+    nrHelper->AddXnInterface(gnbNodes);
     nrHelper->AttachToGnb(ueDev, gnbDevs.Get(0));
     nrHelper->HandoverRequest(m_handoverTime, ueDev, gnbDevs.Get(0), gnbDevs.Get(1));
 
@@ -510,8 +510,8 @@ NrHandoverDelayApplyTestCase::DoRun()
     // Attach UE to gNB
     nrHelper->AttachToClosestGnb(ueDevs, gnbDevs);
 
-    // Add X2 interface and schedule handover
-    nrHelper->AddX2Interface(gnbNodes);
+    // Add Xn interface and schedule handover
+    nrHelper->AddXnInterface(gnbNodes);
     nrHelper->HandoverRequest(Seconds(m_handoverTime),
                               ueDevs.Get(0),
                               gnbDevs.Get(0),

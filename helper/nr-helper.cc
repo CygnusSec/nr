@@ -1039,28 +1039,28 @@ NrHelper::SetHandoverAlgorithmAttribute(std::string n, const AttributeValue& v)
 }
 
 void
-NrHelper::AddX2Interface(NodeContainer gnbNodes)
+NrHelper::AddXnInterface(NodeContainer gnbNodes)
 {
     NS_LOG_FUNCTION(this);
 
-    NS_ASSERT_MSG(m_nrEpcHelper, "X2 interfaces cannot be set up when the EPC is not used");
+    NS_ASSERT_MSG(m_nrEpcHelper, "Xn interfaces cannot be set up when the EPC is not used");
 
     for (auto i = gnbNodes.Begin(); i != gnbNodes.End(); ++i)
     {
         for (auto j = i + 1; j != gnbNodes.End(); ++j)
         {
-            AddX2Interface(*i, *j);
+            AddXnInterface(*i, *j);
         }
     }
 }
 
 void
-NrHelper::AddX2Interface(Ptr<Node> gnbNode1, Ptr<Node> gnbNode2)
+NrHelper::AddXnInterface(Ptr<Node> gnbNode1, Ptr<Node> gnbNode2)
 {
     NS_LOG_FUNCTION(this);
-    NS_LOG_INFO("setting up the X2 interface");
+    NS_LOG_INFO("setting up the Xn interface");
 
-    m_nrEpcHelper->AddX2Interface(gnbNode1, gnbNode2);
+    m_nrEpcHelper->AddXnInterface(gnbNode1, gnbNode2);
 }
 
 void

@@ -8,7 +8,7 @@
  * @ingroup test
  * @file nr-test-handover-rach-config.cc
  *
- * @brief Test suite (nr-handover-rach-config) verifying that an X2 handover applies the
+ * @brief Test suite (nr-handover-rach-config) verifying that an Xn handover applies the
  * target cell's RACH configuration to the UE MAC. The handover command carries the target
  * cell's RachConfigCommon precisely because the UE may never have decoded the target's
  * system information; before this was applied, the UE MAC kept whatever RACH configuration
@@ -53,7 +53,7 @@ NS_LOG_COMPONENT_DEFINE("NrHandoverRachConfigTest");
 /**
  * @ingroup nr-test
  *
- * @brief Verify that after an X2 handover the UE MAC uses the target gNB's RACH
+ * @brief Verify that after an Xn handover the UE MAC uses the target gNB's RACH
  * configuration, carried in the handover command, rather than the source cell's.
  */
 class NrHandoverRachConfigTestCase : public TestCase
@@ -151,7 +151,7 @@ NrHandoverRachConfigTestCase::DoRun()
     Config::SetDefault("ns3::NrUePhy::EnableUplinkPowerControl", BooleanValue(false));
 
     // Disable RLF detection for real RRC to prevent premature RLF while the UE
-    // is connecting far from the target cell (same approach as the X2 handover suite)
+    // is connecting far from the target cell (same approach as the Xn handover suite)
     if (!m_useIdealRrc)
     {
         Config::SetDefault("ns3::NrUeRrc::N310", UintegerValue(20));
@@ -263,7 +263,7 @@ NrHandoverRachConfigTestCase::DoRun()
     Config::Connect("/NodeList/*/DeviceList/*/NrUeRrc/HandoverStart",
                     MakeCallback(&NrHandoverRachConfigTestCase::UeHandoverStartCallback, this));
 
-    nrHelper->AddX2Interface(gnbNodes);
+    nrHelper->AddXnInterface(gnbNodes);
     nrHelper->AttachToGnb(ueDev, gnbDevs.Get(0));
     nrHelper->HandoverRequest(Seconds(1), ueDev, gnbDevs.Get(0), gnbDevs.Get(1));
 

@@ -40,8 +40,8 @@ class NrNeighbourRelation;
  *
  * The NrHelper class automatically installs one ANR instance for each gNB
  * RRC instance. When installed, ANR will assist the gNB RRC's handover
- * function, e.g., by preventing an X2-based handover execution if there is no
- * X2 interface to the target neighbour cell. If this is not desired, it can be
+ * function, e.g., by preventing an Xn-based handover execution if there is no
+ * Xn interface to the target neighbour cell. If this is not desired, it can be
  * disabled by the following code sample:
  *
  *     Config::SetDefault ("ns3::NrHelper::AnrEnabled", BooleanValue (false));
@@ -163,13 +163,13 @@ class NR_EXPORT NrAnr : public Object
     bool DoGetNoHo(uint16_t cellId) const;
 
     /**
-     * @brief Implementation of NrAnrSapProvider::GetNoX2.
+     * @brief Implementation of NrAnrSapProvider::GetNoXn.
      * @param cellId the Physical Cell ID of the neighbouring cell of interest
-     * @return if true, the Neighbour Relation shall *not* use an X2 interface in
+     * @return if true, the Neighbour Relation shall *not* use an Xn interface in
      *         order to initiate procedures towards the gNB parenting the
      *         target cell
      */
-    bool DoGetNoX2(uint16_t cellId) const;
+    bool DoGetNoXn(uint16_t cellId) const;
 
     // ANR SAP
 
@@ -198,7 +198,7 @@ class NR_EXPORT NrAnr : public Object
     {
         bool noRemove;            ///< no remove
         bool noHo;                ///< no HO
-        bool noX2;                ///< no X2
+        bool noXn;                ///< no Xn
         bool detectedAsNeighbour; ///< detected as neighbor
     };
 

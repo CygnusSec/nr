@@ -6,9 +6,9 @@
 
 /**
  * @ingroup test
- * @file nr-test-x2-handover.cc
+ * @file nr-test-xn-handover.cc
  *
- * @brief Test suite `nr-x2-handover`: manually triggered X2 handovers between two gNBs. The
+ * @brief Test suite `nr-xn-handover`: manually triggered Xn handovers between two gNBs. The
  * NoOpHandoverAlgorithm is installed and handovers are requested explicitly from a scripted event
  * list (forward/backward sequences for one to three UEs, each with 0-2 dedicated bearers),
  * teleporting the UE between the gNBs around each event; the grid of cases covers the TDMA RR and
@@ -43,7 +43,7 @@
 
 using namespace ns3;
 
-NS_LOG_COMPONENT_DEFINE("NrX2HandoverTest");
+NS_LOG_COMPONENT_DEFINE("NrXnHandoverTest");
 
 /**
  * @ingroup nr-test
@@ -61,10 +61,10 @@ struct HandoverEvent
 /**
  * @ingroup nr-test
  *
- * @brief Test X2 Handover. In this test is used NoOpHandoverAlgorithm and
+ * @brief Test Xn Handover. In this test is used NoOpHandoverAlgorithm and
  * the request for handover is generated manually, and it is not based on measurements.
  */
-class NrX2HandoverTestCase : public TestCase
+class NrXnHandoverTestCase : public TestCase
 {
   public:
     /**
@@ -78,7 +78,7 @@ class NrX2HandoverTestCase : public TestCase
      * @param admitHo
      * @param useIdealRrc true if the ideal RRC should be used
      */
-    NrX2HandoverTestCase(uint32_t nUes,
+    NrXnHandoverTestCase(uint32_t nUes,
                          uint32_t nDedicatedBearers,
                          std::list<HandoverEvent> handoverEventList,
                          std::string handoverEventListName,
@@ -179,7 +179,7 @@ class NrX2HandoverTestCase : public TestCase
 };
 
 std::string
-NrX2HandoverTestCase::BuildNameString(uint32_t nUes,
+NrXnHandoverTestCase::BuildNameString(uint32_t nUes,
                                       uint32_t nDedicatedBearers,
                                       std::string handoverEventListName,
                                       std::string schedulerType,
@@ -200,7 +200,7 @@ NrX2HandoverTestCase::BuildNameString(uint32_t nUes,
     return oss.str();
 }
 
-NrX2HandoverTestCase::NrX2HandoverTestCase(uint32_t nUes,
+NrXnHandoverTestCase::NrXnHandoverTestCase(uint32_t nUes,
                                            uint32_t nDedicatedBearers,
                                            std::list<HandoverEvent> handoverEventList,
                                            std::string handoverEventListName,
@@ -230,7 +230,7 @@ NrX2HandoverTestCase::NrX2HandoverTestCase(uint32_t nUes,
 }
 
 void
-NrX2HandoverTestCase::DoRun()
+NrXnHandoverTestCase::DoRun()
 {
     NS_LOG_FUNCTION(this << BuildNameString(m_nUes,
                                             m_nDedicatedBearers,
@@ -409,7 +409,7 @@ NrX2HandoverTestCase::DoRun()
         // Quiet UDP traffic from a short pad before the handover request
         // through the full handover duration plus a settling tail. This
         // covers (a) packets in transit toward the source gNB at the moment
-        // the UE detaches, whose RLC PDUs are not forwarded over X2, and
+        // the UE detaches, whose RLC PDUs are not forwarded over Xn, and
         // (b) the BSR/grant re-establishment on the target gNB right after
         // the UE attaches there.
         const Time preHandoverPad = MilliSeconds(20);
@@ -545,14 +545,14 @@ NrX2HandoverTestCase::DoRun()
         }
     }
 
-    m_nrHelper->AddX2Interface(gnbNodes);
+    m_nrHelper->AddXnInterface(gnbNodes);
 
     // check initial RRC connection
     const Time maxRrcConnectionEstablishmentDuration = Seconds(0.080);
     for (auto it = ueDevices.Begin(); it != ueDevices.End(); ++it)
     {
         Simulator::Schedule(maxRrcConnectionEstablishmentDuration,
-                            &NrX2HandoverTestCase::CheckConnected,
+                            &NrXnHandoverTestCase::CheckConnected,
                             this,
                             *it,
                             gnbDevices.Get(0));
@@ -566,12 +566,12 @@ NrX2HandoverTestCase::DoRun()
     {
         // Teleport the UE between both gNBs just before the handover starts
         Simulator::Schedule(hoEventIt->startTime - MilliSeconds(10),
-                            &NrX2HandoverTestCase::TeleportUeToMiddle,
+                            &NrXnHandoverTestCase::TeleportUeToMiddle,
                             this,
                             ueNodes.Get(hoEventIt->ueDeviceIndex));
 
         Simulator::Schedule(hoEventIt->startTime,
-                            &NrX2HandoverTestCase::CheckConnected,
+                            &NrXnHandoverTestCase::CheckConnected,
                             this,
                             ueDevices.Get(hoEventIt->ueDeviceIndex),
                             gnbDevices.Get(hoEventIt->sourceGnbDeviceIndex));
@@ -583,7 +583,7 @@ NrX2HandoverTestCase::DoRun()
 
         // Once the handover is finished, teleport the UE near the target gNB
         Simulator::Schedule(hoEventIt->startTime + MilliSeconds(40),
-                            &NrX2HandoverTestCase::TeleportUeNearTargetGnb,
+                            &NrXnHandoverTestCase::TeleportUeNearTargetGnb,
                             this,
                             ueNodes.Get(hoEventIt->ueDeviceIndex),
                             gnbNodes.Get(m_admitHo ? hoEventIt->targetGnbDeviceIndex
@@ -591,7 +591,7 @@ NrX2HandoverTestCase::DoRun()
 
         Time hoEndTime = hoEventIt->startTime + m_maxHoDuration;
         Simulator::Schedule(hoEndTime,
-                            &NrX2HandoverTestCase::CheckConnected,
+                            &NrXnHandoverTestCase::CheckConnected,
                             this,
                             ueDevices.Get(hoEventIt->ueDeviceIndex),
                             gnbDevices.Get(m_admitHo ? hoEventIt->targetGnbDeviceIndex
@@ -624,7 +624,7 @@ NrX2HandoverTestCase::DoRun()
         }
     }
     const Time finalCheckTime = clientStopTime + drainDuration;
-    Simulator::Schedule(finalCheckTime, &NrX2HandoverTestCase::CheckNoDataLoss, this);
+    Simulator::Schedule(finalCheckTime, &NrXnHandoverTestCase::CheckNoDataLoss, this);
     stopTime = finalCheckTime + MilliSeconds(1);
 
     // m_nrHelper->EnableRlcTraces ();
@@ -644,7 +644,7 @@ NrX2HandoverTestCase::DoRun()
 }
 
 void
-NrX2HandoverTestCase::CheckConnected(Ptr<NetDevice> ueDevice, Ptr<NetDevice> gnbDevice)
+NrXnHandoverTestCase::CheckConnected(Ptr<NetDevice> ueDevice, Ptr<NetDevice> gnbDevice)
 {
     Ptr<NrUeNetDevice> ueNrDevice = ueDevice->GetObject<NrUeNetDevice>();
     Ptr<NrUeRrc> ueRrc = ueNrDevice->GetRrc();
@@ -736,14 +736,14 @@ NrX2HandoverTestCase::CheckConnected(Ptr<NetDevice> ueDevice, Ptr<NetDevice> gnb
 }
 
 void
-NrX2HandoverTestCase::TeleportUeToMiddle(Ptr<Node> ueNode)
+NrXnHandoverTestCase::TeleportUeToMiddle(Ptr<Node> ueNode)
 {
     Ptr<MobilityModel> ueMobility = ueNode->GetObject<MobilityModel>();
     ueMobility->SetPosition(Vector(0.0, 0.0, ueMobility->GetPosition().z));
 }
 
 void
-NrX2HandoverTestCase::TeleportUeNearTargetGnb(Ptr<Node> ueNode, Ptr<Node> gnbNode)
+NrXnHandoverTestCase::TeleportUeNearTargetGnb(Ptr<Node> ueNode, Ptr<Node> gnbNode)
 {
     Ptr<MobilityModel> gnbMobility = gnbNode->GetObject<MobilityModel>();
     Vector pos = gnbMobility->GetPosition();
@@ -753,7 +753,7 @@ NrX2HandoverTestCase::TeleportUeNearTargetGnb(Ptr<Node> ueNode, Ptr<Node> gnbNod
 }
 
 void
-NrX2HandoverTestCase::CheckNoDataLoss()
+NrXnHandoverTestCase::CheckNoDataLoss()
 {
     for (uint32_t ueIndex = 0; ueIndex < m_ueDataVector.size(); ++ueIndex)
     {
@@ -789,7 +789,7 @@ NrX2HandoverTestCase::CheckNoDataLoss()
 /**
  * @ingroup nr-test
  *
- * @brief NR X2 Handover Test Suite.
+ * @brief NR Xn Handover Test Suite.
  *
  * In this test suite, we use NoOpHandoverAlgorithm, i.e. "handover algorithm which does nothing"
  * is used and handover is triggered manually. The automatic handover algorithms (A2A4, A3Rsrp)
@@ -800,14 +800,14 @@ NrX2HandoverTestCase::CheckNoDataLoss()
  * RLC-buffered data because "lossless" handover is not implemented, and there are other application
  * send patterns (outside of the range tested here) that may incur losses.
  */
-class NrX2HandoverTestSuite : public TestSuite
+class NrXnHandoverTestSuite : public TestSuite
 {
   public:
-    NrX2HandoverTestSuite();
+    NrXnHandoverTestSuite();
 };
 
-NrX2HandoverTestSuite::NrX2HandoverTestSuite()
-    : TestSuite("nr-x2-handover", Type::SYSTEM)
+NrXnHandoverTestSuite::NrXnHandoverTestSuite()
+    : TestSuite("nr-xn-handover", Type::SYSTEM)
 {
     // in the following:
     // fwd means handover from gnb 0 to gnb 1
@@ -899,7 +899,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
         for (auto useIdealRrc : {true, false})
         {
             // nUes, nDBearers, helist, name, sched, admitHo, idealRrc
-            AddTestCase(new NrX2HandoverTestCase(1,
+            AddTestCase(new NrXnHandoverTestCase(1,
                                                  0,
                                                  handoverEventList0,
                                                  handoverEventList0name,
@@ -907,7 +907,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(2,
+            AddTestCase(new NrXnHandoverTestCase(2,
                                                  0,
                                                  handoverEventList0,
                                                  handoverEventList0name,
@@ -915,7 +915,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(1,
+            AddTestCase(new NrXnHandoverTestCase(1,
                                                  5,
                                                  handoverEventList0,
                                                  handoverEventList0name,
@@ -923,7 +923,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(2,
+            AddTestCase(new NrXnHandoverTestCase(2,
                                                  5,
                                                  handoverEventList0,
                                                  handoverEventList0name,
@@ -931,7 +931,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(1,
+            AddTestCase(new NrXnHandoverTestCase(1,
                                                  0,
                                                  handoverEventList1,
                                                  handoverEventList1name,
@@ -939,7 +939,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(1,
+            AddTestCase(new NrXnHandoverTestCase(1,
                                                  1,
                                                  handoverEventList1,
                                                  handoverEventList1name,
@@ -947,7 +947,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(1,
+            AddTestCase(new NrXnHandoverTestCase(1,
                                                  2,
                                                  handoverEventList1,
                                                  handoverEventList1name,
@@ -955,7 +955,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(1,
+            AddTestCase(new NrXnHandoverTestCase(1,
                                                  0,
                                                  handoverEventList1,
                                                  handoverEventList1name,
@@ -963,7 +963,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  false,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(1,
+            AddTestCase(new NrXnHandoverTestCase(1,
                                                  1,
                                                  handoverEventList1,
                                                  handoverEventList1name,
@@ -971,7 +971,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  false,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(1,
+            AddTestCase(new NrXnHandoverTestCase(1,
                                                  2,
                                                  handoverEventList1,
                                                  handoverEventList1name,
@@ -979,7 +979,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  false,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(2,
+            AddTestCase(new NrXnHandoverTestCase(2,
                                                  0,
                                                  handoverEventList1,
                                                  handoverEventList1name,
@@ -987,7 +987,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(2,
+            AddTestCase(new NrXnHandoverTestCase(2,
                                                  1,
                                                  handoverEventList1,
                                                  handoverEventList1name,
@@ -995,7 +995,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(2,
+            AddTestCase(new NrXnHandoverTestCase(2,
                                                  2,
                                                  handoverEventList1,
                                                  handoverEventList1name,
@@ -1003,7 +1003,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(2,
+            AddTestCase(new NrXnHandoverTestCase(2,
                                                  0,
                                                  handoverEventList1,
                                                  handoverEventList1name,
@@ -1011,7 +1011,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  false,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(2,
+            AddTestCase(new NrXnHandoverTestCase(2,
                                                  1,
                                                  handoverEventList1,
                                                  handoverEventList1name,
@@ -1019,7 +1019,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  false,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(2,
+            AddTestCase(new NrXnHandoverTestCase(2,
                                                  2,
                                                  handoverEventList1,
                                                  handoverEventList1name,
@@ -1027,7 +1027,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  false,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(1,
+            AddTestCase(new NrXnHandoverTestCase(1,
                                                  0,
                                                  handoverEventList2,
                                                  handoverEventList2name,
@@ -1035,7 +1035,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(1,
+            AddTestCase(new NrXnHandoverTestCase(1,
                                                  1,
                                                  handoverEventList2,
                                                  handoverEventList2name,
@@ -1043,7 +1043,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(1,
+            AddTestCase(new NrXnHandoverTestCase(1,
                                                  2,
                                                  handoverEventList2,
                                                  handoverEventList2name,
@@ -1051,7 +1051,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(1,
+            AddTestCase(new NrXnHandoverTestCase(1,
                                                  0,
                                                  handoverEventList3,
                                                  handoverEventList3name,
@@ -1059,7 +1059,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(1,
+            AddTestCase(new NrXnHandoverTestCase(1,
                                                  1,
                                                  handoverEventList3,
                                                  handoverEventList3name,
@@ -1067,7 +1067,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(1,
+            AddTestCase(new NrXnHandoverTestCase(1,
                                                  2,
                                                  handoverEventList3,
                                                  handoverEventList3name,
@@ -1075,7 +1075,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(2,
+            AddTestCase(new NrXnHandoverTestCase(2,
                                                  0,
                                                  handoverEventList3,
                                                  handoverEventList3name,
@@ -1083,7 +1083,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(2,
+            AddTestCase(new NrXnHandoverTestCase(2,
                                                  1,
                                                  handoverEventList3,
                                                  handoverEventList3name,
@@ -1091,7 +1091,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(2,
+            AddTestCase(new NrXnHandoverTestCase(2,
                                                  2,
                                                  handoverEventList3,
                                                  handoverEventList3name,
@@ -1099,7 +1099,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::QUICK);
-            AddTestCase(new NrX2HandoverTestCase(2,
+            AddTestCase(new NrXnHandoverTestCase(2,
                                                  0,
                                                  handoverEventList4,
                                                  handoverEventList4name,
@@ -1107,7 +1107,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(2,
+            AddTestCase(new NrXnHandoverTestCase(2,
                                                  1,
                                                  handoverEventList4,
                                                  handoverEventList4name,
@@ -1115,7 +1115,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(2,
+            AddTestCase(new NrXnHandoverTestCase(2,
                                                  2,
                                                  handoverEventList4,
                                                  handoverEventList4name,
@@ -1123,7 +1123,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(2,
+            AddTestCase(new NrXnHandoverTestCase(2,
                                                  0,
                                                  handoverEventList5,
                                                  handoverEventList5name,
@@ -1131,7 +1131,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(2,
+            AddTestCase(new NrXnHandoverTestCase(2,
                                                  1,
                                                  handoverEventList5,
                                                  handoverEventList5name,
@@ -1139,7 +1139,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(2,
+            AddTestCase(new NrXnHandoverTestCase(2,
                                                  2,
                                                  handoverEventList5,
                                                  handoverEventList5name,
@@ -1147,7 +1147,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(3,
+            AddTestCase(new NrXnHandoverTestCase(3,
                                                  0,
                                                  handoverEventList3,
                                                  handoverEventList3name,
@@ -1155,7 +1155,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(3,
+            AddTestCase(new NrXnHandoverTestCase(3,
                                                  1,
                                                  handoverEventList3,
                                                  handoverEventList3name,
@@ -1163,7 +1163,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(3,
+            AddTestCase(new NrXnHandoverTestCase(3,
                                                  2,
                                                  handoverEventList3,
                                                  handoverEventList3name,
@@ -1171,7 +1171,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(3,
+            AddTestCase(new NrXnHandoverTestCase(3,
                                                  0,
                                                  handoverEventList4,
                                                  handoverEventList4name,
@@ -1179,7 +1179,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(3,
+            AddTestCase(new NrXnHandoverTestCase(3,
                                                  1,
                                                  handoverEventList4,
                                                  handoverEventList4name,
@@ -1187,7 +1187,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(3,
+            AddTestCase(new NrXnHandoverTestCase(3,
                                                  2,
                                                  handoverEventList4,
                                                  handoverEventList4name,
@@ -1195,7 +1195,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(3,
+            AddTestCase(new NrXnHandoverTestCase(3,
                                                  0,
                                                  handoverEventList5,
                                                  handoverEventList5name,
@@ -1203,7 +1203,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(3,
+            AddTestCase(new NrXnHandoverTestCase(3,
                                                  1,
                                                  handoverEventList5,
                                                  handoverEventList5name,
@@ -1211,7 +1211,7 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
                                                  true,
                                                  useIdealRrc),
                         TestCase::Duration::EXTENSIVE);
-            AddTestCase(new NrX2HandoverTestCase(3,
+            AddTestCase(new NrXnHandoverTestCase(3,
                                                  2,
                                                  handoverEventList5,
                                                  handoverEventList5name,
@@ -1227,27 +1227,27 @@ NrX2HandoverTestSuite::NrX2HandoverTestSuite()
  * @ingroup nr-test
  * Static variable for test initialization
  */
-static NrX2HandoverTestSuite g_nrX2HandoverTestSuiteInstance;
+static NrXnHandoverTestSuite g_nrXnHandoverTestSuiteInstance;
 
 /**
  * @ingroup nr-test
  *
- * @brief Exercise the X2 PDCP data-forwarding path during a handover.
+ * @brief Exercise the Xn PDCP data-forwarding path during a handover.
  *
- * Unlike NrX2HandoverTestCase, this test keeps UDP traffic flowing through
+ * Unlike NrXnHandoverTestCase, this test keeps UDP traffic flowing through
  * the handover transition and configures the data radio bearer to use RLC
  * AM. Under those conditions, every PDCP SDU offered to the source gNB
- * (whether queued in PDCP, in flight on X2-U, or pending RLC AM
+ * (whether queued in PDCP, in flight on Xn-U, or pending RLC AM
  * retransmission) must eventually reach the receiving sink: PDCP buffered
- * data is forwarded over X2-U to the target gNB, and RLC AM retransmits
+ * data is forwarded over Xn-U to the target gNB, and RLC AM retransmits
  * anything that wasn't acknowledged before the cell switch. The strict
- * end-of-simulation TX==RX comparison fails immediately if the X2 PDCP
+ * end-of-simulation TX==RX comparison fails immediately if the Xn PDCP
  * forwarding path is broken.
  */
-class NrX2PdcpForwardingTestCase : public TestCase
+class NrXnPdcpForwardingTestCase : public TestCase
 {
   public:
-    NrX2PdcpForwardingTestCase(bool useIdealRrc);
+    NrXnPdcpForwardingTestCase(bool useIdealRrc);
 
   private:
     void DoRun() override;
@@ -1267,21 +1267,21 @@ class NrX2PdcpForwardingTestCase : public TestCase
 };
 
 std::string
-NrX2PdcpForwardingTestCase::BuildNameString(bool useIdealRrc)
+NrXnPdcpForwardingTestCase::BuildNameString(bool useIdealRrc)
 {
     std::ostringstream oss;
     oss << "PDCP forwarding through 1 fwd handover, " << (useIdealRrc ? "ideal RRC" : "real RRC");
     return oss.str();
 }
 
-NrX2PdcpForwardingTestCase::NrX2PdcpForwardingTestCase(bool useIdealRrc)
+NrXnPdcpForwardingTestCase::NrXnPdcpForwardingTestCase(bool useIdealRrc)
     : TestCase(BuildNameString(useIdealRrc)),
       m_useIdealRrc(useIdealRrc)
 {
 }
 
 void
-NrX2PdcpForwardingTestCase::DoRun()
+NrXnPdcpForwardingTestCase::DoRun()
 {
     const uint32_t previousSeed = RngSeedManager::GetSeed();
     const uint64_t previousRun = RngSeedManager::GetRun();
@@ -1297,7 +1297,7 @@ NrX2PdcpForwardingTestCase::DoRun()
     Config::SetDefault("ns3::NrGnbPhy::TxPower", DoubleValue(30));
     Config::SetDefault("ns3::NrUePhy::TxPower", DoubleValue(23));
     Config::SetDefault("ns3::NrUePhy::EnableUplinkPowerControl", BooleanValue(false));
-    // Force RLC AM on the data bearer so the X2 PDCP forwarding path can be
+    // Force RLC AM on the data bearer so the Xn PDCP forwarding path can be
     // exercised together with the RLC AM retransmission that recovers
     // anything dropped during the handover transition.
     Config::SetDefault("ns3::NrGnbRrc::QosFlowToRlcMapping", EnumValue(NrGnbRrc::RLC_AM_ALWAYS));
@@ -1431,7 +1431,7 @@ NrX2PdcpForwardingTestCase::DoRun()
     ulClientApps.Stop(trafficStop);
     ulSinkApps.Start(Seconds(0));
 
-    m_nrHelper->AddX2Interface(gnbNodes);
+    m_nrHelper->AddXnInterface(gnbNodes);
     m_nrHelper->HandoverRequest(handoverStart,
                                 ueDevices.Get(0),
                                 gnbDevices.Get(0),
@@ -1439,7 +1439,7 @@ NrX2PdcpForwardingTestCase::DoRun()
 
     const Time drainDuration = MilliSeconds(500);
     const Time verifyTime = trafficStop + drainDuration;
-    Simulator::Schedule(verifyTime, &NrX2PdcpForwardingTestCase::VerifyDelivery, this);
+    Simulator::Schedule(verifyTime, &NrXnPdcpForwardingTestCase::VerifyDelivery, this);
 
     Simulator::Stop(verifyTime + MilliSeconds(1));
     Simulator::Run();
@@ -1451,7 +1451,7 @@ NrX2PdcpForwardingTestCase::DoRun()
 }
 
 void
-NrX2PdcpForwardingTestCase::VerifyDelivery()
+NrXnPdcpForwardingTestCase::VerifyDelivery()
 {
     NS_TEST_ASSERT_MSG_GT(m_dlClient->GetTotalTx(), 0u, "DL client did not send any data");
     NS_TEST_ASSERT_MSG_GT(m_ulClient->GetTotalTx(), 0u, "UL client did not send any data");
@@ -1461,24 +1461,24 @@ NrX2PdcpForwardingTestCase::VerifyDelivery()
     const uint64_t dlRecv = m_dlSink->GetTotalRx();
     const uint64_t ulRecv = m_ulSink->GetTotalRx();
 
-    // PDCP-buffered SDUs are carried across the handover by X2-U forwarding
+    // PDCP-buffered SDUs are carried across the handover by Xn-U forwarding
     // (which is what this test exercises). RLC-AM PDUs that were already in
     // flight on the source gNB when the UE detached are not, because the
     // RLC AM state is not transferred -- only the PDCP SN status is. That is
     // a known simulator limitation flagged in the suite-level docstring.
     // Bound the per-handover RLC AM loss to a small number of packets per
-    // direction so the test still fails loudly if the X2 PDCP forwarding
+    // direction so the test still fails loudly if the Xn PDCP forwarding
     // path itself breaks (which would drop many more SDUs than just the
     // RLC-AM tail).
     constexpr uint64_t kMaxRlcAmInFlightLossBytes = 5 * 100;
     NS_TEST_ASSERT_MSG_GT_OR_EQ(dlRecv + kMaxRlcAmInFlightLossBytes,
                                 dlSent,
                                 "DL byte loss across handover exceeds the RLC-AM in-flight bound "
-                                "-- X2 PDCP forwarding broken");
+                                "-- Xn PDCP forwarding broken");
     NS_TEST_ASSERT_MSG_GT_OR_EQ(ulRecv + kMaxRlcAmInFlightLossBytes,
                                 ulSent,
                                 "UL byte loss across handover exceeds the RLC-AM in-flight bound "
-                                "-- X2 PDCP forwarding broken");
+                                "-- Xn PDCP forwarding broken");
     NS_TEST_ASSERT_MSG_LT_OR_EQ(dlRecv, dlSent, "DL sink received more bytes than client sent");
     NS_TEST_ASSERT_MSG_LT_OR_EQ(ulRecv, ulSent, "UL sink received more bytes than client sent");
 }
@@ -1486,19 +1486,19 @@ NrX2PdcpForwardingTestCase::VerifyDelivery()
 /**
  * @ingroup nr-test
  *
- * @brief Test suite for the X2 PDCP forwarding scenario.
+ * @brief Test suite for the Xn PDCP forwarding scenario.
  */
-class NrX2PdcpForwardingTestSuite : public TestSuite
+class NrXnPdcpForwardingTestSuite : public TestSuite
 {
   public:
-    NrX2PdcpForwardingTestSuite()
-        : TestSuite("nr-x2-pdcp-forwarding", Type::SYSTEM)
+    NrXnPdcpForwardingTestSuite()
+        : TestSuite("nr-xn-pdcp-forwarding", Type::SYSTEM)
     {
         for (bool useIdealRrc : {true, false})
         {
-            AddTestCase(new NrX2PdcpForwardingTestCase(useIdealRrc), TestCase::Duration::QUICK);
+            AddTestCase(new NrXnPdcpForwardingTestCase(useIdealRrc), TestCase::Duration::QUICK);
         }
     }
 };
 
-static NrX2PdcpForwardingTestSuite g_nrX2PdcpForwardingTestSuiteInstance;
+static NrXnPdcpForwardingTestSuite g_nrXnPdcpForwardingTestSuiteInstance;

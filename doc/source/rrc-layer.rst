@@ -34,17 +34,17 @@ derivation from the gNB configuration when the attachment bypasses system inform
 Handover, inter-numerology and bandwidth parts
 ==============================================
 
-Figure :ref:`fig-x2-handover` shows the end-to-end X2-based handover procedure as modeled,
+Figure :ref:`fig-xn-handover` shows the end-to-end Xn-based handover procedure as modeled,
 across the UE, the source gNB, the target gNB and the MME. The target cell's broadcast PHY
 configuration (``ServingCellConfigCommon``) is carried inside the handover command, which is
 what lets the UE re-tune to a target cell that uses a *different* numerology.
 
-.. _fig-x2-handover:
+.. _fig-xn-handover:
 
-.. figure:: figures/rrc/x2-handover.*
+.. figure:: figures/rrc/xn-handover.*
    :align: center
 
-   Sequence diagram of the X2-based handover procedure
+   Sequence diagram of the Xn-based handover procedure
 
 Handover support has been added, following the same architecture as LTE.
 A UE is able to hand over between cells on the same carrier frequency (intra-frequency)
@@ -65,7 +65,7 @@ same-numerology and inter-numerology, each under both the ideal and the real RRC
 The UE PHY slot machine is re-stamped onto the target BWP timeline during the re-tune
 (clamping stale slot/var-TTI boundaries and restarting the loop when the numerology
 changes) so that the UE resumes scheduling cleanly on the target cell, and forwarded
-X2-U user-plane packets that arrive outside the handover data-forwarding window are
+Xn-U user-plane packets that arrive outside the handover data-forwarding window are
 dropped rather than aborting the simulation.
 
 Inter-numerology handover requires the UE to re-tune the target BWP to the *target*

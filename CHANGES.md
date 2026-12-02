@@ -64,10 +64,14 @@ us a note on ns-developers mailing list.
 - Add static NrPhy::ParsePattern(), the inverse of NrPhy::GetPattern(), to convert a TDD pattern string such as "DL|DL|F|UL|UL" to a vector of LteNrTddSlotType.
 - Add NrSqliteStatsTable, a base class for helpers that store trace rows in an SQLite table. It handles table creation, removal of rows with the same seed and run, row caching and batched insertion.
 - Add ``NrUePhy::AssignStreams()``, which forwards to a new protected virtual ``NrUePhy::DoAssignStreams()``, and call it from ``NrHelper::AssignStreams()``, so that UE PHY subclasses can assign streams to their random variables. The base implementation assigns no streams.
-- Add the ``NrGnbRrc::HandoverPreparationTimeoutDuration`` attribute (TRELOCprep, 1 s by default), the ``NrGnbRrc::HandoverFailurePreparation`` trace source, fired when a handover preparation times out, and ``NrUeManager::CancelHandoverPreparation()``.
+- Add the ``NrGnbRrc::HandoverPreparationTimeoutDuration`` attribute (TXnRELOCprep, 1 s by default), the ``NrGnbRrc::HandoverFailurePreparation`` trace source, fired when a handover preparation times out, and ``NrUeManager::CancelHandoverPreparation()``.
+- Add the XnAP messages HANDOVER SUCCESS, CONDITIONAL HANDOVER CANCEL, EARLY STATUS TRANSFER, RETRIEVE UE CONTEXT REQUEST/RESPONSE/FAILURE, S-NODE ADDITION REQUEST/ACKNOWLEDGE and the LTM information and configuration update messages to ``NrEpcXn``, with their headers (``nr-epc-xn-header.h``, ``nr-epc-xn-ltm-header.h``) and ``NrEpcXnSap`` primitives. The HANDOVER REQUEST and HANDOVER REQUEST ACKNOWLEDGE carry the conditional handover, DAPS and LTM information elements. ``NrGnbRrc`` decodes the new messages but does not act on them yet.
+
+### Changes to existing API:
+- Rename the X2 interface to Xn: ``NrEpcX2`` is now ``NrEpcXn``, ``NrEpcX2Sap*`` are ``NrEpcXnSap*``, the ``NrEpcX2*Header`` classes are ``NrEpcXn*Header``, and the files ``nr-epc-x2*`` are ``nr-epc-xn*``. In the helpers, ``AddX2Interface()`` is now ``AddXnInterface()`` and the ``X2Link*`` attributes are ``XnLink*``. Every other identifier, attribute and trace source with ``X2`` in its name is renamed accordingly (for instance ``oldGnbUeX2apId`` to ``oldGnbUeXnapId`` and the trace source ``X2DataForwardingDrop`` to ``XnDataForwardingDrop``).
 
 ### Changed Behavior
-- A source gNB whose X2 HANDOVER REQUEST is answered neither with an ACK nor with a preparation failure within ``HandoverPreparationTimeoutDuration`` sends a HANDOVER CANCEL and keeps serving the UE, instead of leaving it in handover preparation until its radio link fails. An answer that arrives after the timeout is ignored.
+- A source gNB whose Xn HANDOVER REQUEST is answered neither with an ACK nor with a preparation failure within ``HandoverPreparationTimeoutDuration`` sends a HANDOVER CANCEL and keeps serving the UE, instead of leaving it in handover preparation until its radio link fails. An answer that arrives after the timeout is ignored.
 
 ## Changes from NR-v5.2 to v5.3
 

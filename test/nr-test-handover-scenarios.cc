@@ -6,7 +6,7 @@
  * @ingroup test
  * @file nr-test-handover-scenarios.cc
  *
- * @brief Test suite (nr-handover-scenarios) covering the main X2 handover and radio link failure
+ * @brief Test suite (nr-handover-scenarios) covering the main Xn handover and radio link failure
  * paths of the RRC state machines, each executed with both ideal and real RRC. The success case
  * attaches a UE to a source gNB, moves it toward the target, triggers a handover request, and
  * asserts the UE traverses CONNECTED_HANDOVER and ends CONNECTED_NORMALLY on the target cell.
@@ -48,7 +48,7 @@ NS_LOG_COMPONENT_DEFINE("NrHandoverScenariosTest");
 /**
  * @ingroup nr-test
  *
- * @brief Test case for successful X2 handover.
+ * @brief Test case for successful Xn handover.
  *
  * This test verifies that a UE can successfully hand over from a source gNB
  * to a target gNB when moved between their coverage areas. The test uses
@@ -440,8 +440,8 @@ NrHandoverSuccessTestCase::DoRun()
     // Attach UE to gNB 0
     nrHelper->AttachToGnb(ueDevs.Get(0), gnbDevs.Get(0));
 
-    // Add X2 interface
-    nrHelper->AddX2Interface(gnbNodes);
+    // Add Xn interface
+    nrHelper->AddXnInterface(gnbNodes);
 
     // Schedule UE move to target after connection is established
     Simulator::Schedule(Seconds(0.5), &NrHandoverSuccessTestCase::MoveUeToTarget, this);
@@ -599,8 +599,8 @@ NrHandoverFailureDueToUnreachableTargetTestCase::DoRun()
     // Attach UE to gNB 0
     nrHelper->AttachToGnb(ueDevs.Get(0), gnbDevs.Get(0));
 
-    // Add X2 interface
-    nrHelper->AddX2Interface(gnbNodes);
+    // Add Xn interface
+    nrHelper->AddXnInterface(gnbNodes);
 
     // Schedule UE jump away after connection is established
     Simulator::Schedule(Seconds(0.5),
@@ -770,8 +770,8 @@ NrRlfReestablishmentSuccessTestCase::DoRun()
     // Attach UE to gNB 0
     nrHelper->AttachToGnb(ueDevs.Get(0), gnbDevs.Get(0));
 
-    // Add X2 interface
-    nrHelper->AddX2Interface(gnbNodes);
+    // Add Xn interface
+    nrHelper->AddXnInterface(gnbNodes);
 
     // Schedule UE jump toward gNB 1 after connection is established
     Simulator::Schedule(Seconds(0.5), &NrRlfReestablishmentSuccessTestCase::JumpAway, this);
@@ -946,8 +946,8 @@ NrRlfReestablishmentFailureInitialAccessTestCase::DoRun()
     // Attach UE to gNB 0
     nrHelper->AttachToGnb(ueDevs.Get(0), gnbDevs.Get(0));
 
-    // Add X2 interface
-    nrHelper->AddX2Interface(gnbNodes);
+    // Add Xn interface
+    nrHelper->AddXnInterface(gnbNodes);
 
     // Schedule UE jump away after connection is established
     Simulator::Schedule(Seconds(0.5),
@@ -985,7 +985,7 @@ NrRlfReestablishmentFailureInitialAccessTestCase::DoRun()
 /**
  * @ingroup nr-test
  *
- * @brief Test case for successful X2 handover with REAL RRC.
+ * @brief Test case for successful Xn handover with REAL RRC.
  *
  * This test verifies that a UE can successfully hand over from a source gNB
  * to a target gNB when moved between their coverage areas, using the full
@@ -1149,7 +1149,7 @@ NrHandoverSuccessTestCaseRealRrc::MoveUeToTarget()
 void
 NrHandoverSuccessTestCaseRealRrc::CheckConnectedOnTarget()
 {
-    // With REAL RRC, the handover preparation may fail due to X2 interface
+    // With REAL RRC, the handover preparation may fail due to Xn interface
     // limitations. The UE should still recover via initial cell selection
     // and connect to the target gNB.
     NS_TEST_ASSERT_MSG_EQ(m_ueConnected, true, "UE should be connected after RLF recovery");
@@ -1233,7 +1233,7 @@ NrHandoverSuccessTestCaseRealRrc::DoRun()
         MakeCallback(&NrHandoverSuccessTestCaseRealRrc::OnUeStateChanged, this));
 
     nrHelper->AttachToGnb(ueDevs.Get(0), gnbDevs.Get(0));
-    nrHelper->AddX2Interface(gnbNodes);
+    nrHelper->AddXnInterface(gnbNodes);
 
     // Wait for connection to be established, then trigger handover
     Simulator::Schedule(Seconds(1.0), &NrHandoverSuccessTestCaseRealRrc::MoveUeToTarget, this);
@@ -1373,7 +1373,7 @@ NrHandoverFailureDueToUnreachableTargetTestCaseRealRrc::DoRun()
                      this));
 
     nrHelper->AttachToGnb(ueDevs.Get(0), gnbDevs.Get(0));
-    nrHelper->AddX2Interface(gnbNodes);
+    nrHelper->AddXnInterface(gnbNodes);
 
     // Move UE far away after connection
     Simulator::Schedule(Seconds(0.5),
@@ -1520,7 +1520,7 @@ NrRlfReestablishmentSuccessTestCaseRealRrc::DoRun()
         MakeCallback(&NrRlfReestablishmentSuccessTestCaseRealRrc::OnRadioLinkFailure, this));
 
     nrHelper->AttachToGnb(ueDevs.Get(0), gnbDevs.Get(0));
-    nrHelper->AddX2Interface(gnbNodes);
+    nrHelper->AddXnInterface(gnbNodes);
 
     Simulator::Schedule(Seconds(0.5), &NrRlfReestablishmentSuccessTestCaseRealRrc::JumpAway, this);
 
@@ -1668,7 +1668,7 @@ NrRlfReestablishmentFailureInitialAccessTestCaseRealRrc::DoRun()
                      this));
 
     nrHelper->AttachToGnb(ueDevs.Get(0), gnbDevs.Get(0));
-    nrHelper->AddX2Interface(gnbNodes);
+    nrHelper->AddXnInterface(gnbNodes);
 
     Simulator::Schedule(Seconds(0.5),
                         &NrRlfReestablishmentFailureInitialAccessTestCaseRealRrc::JumpAway,

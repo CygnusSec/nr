@@ -34,9 +34,9 @@ limitations, organised by layer, are:
   :doc:`NAS layer <nas-layer>` section.
 * **Core network and interfaces.** The core is a 4G EPC, not a 5G standalone (SA) core -- there is
   no NGAP, UPF, N4/PFCP, Xn or Service-Based Interface, and almost the entire EPC would need to be
-  replaced to model a 5G SA core. EPS-bearer QoS is not enforced on the S1-U, S5 and X2-U GTP-U links
-  (link over-provisioning is assumed). X2 supports only *seamless* (not lossless) handover with no
-  dedicated handover-failure recovery, and X2-AP is carried over UDP because SCTP is not modelled.
+  replaced to model a 5G SA core. EPS-bearer QoS is not enforced on the S1-U, S5 and Xn-U GTP-U links
+  (link over-provisioning is assumed). Xn supports only *seamless* (not lossless) handover with no
+  dedicated handover-failure recovery, and Xn-AP is carried over UDP because SCTP is not modelled.
   See the :doc:`EPC <epc>` and :doc:`Interfaces <interfaces>` sections.
 
 The two companion topics below are useful when configuring and interpreting simulations within this

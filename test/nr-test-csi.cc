@@ -1063,7 +1063,7 @@ NrCsiRsAfterRadioLinkFailureTestCase::DoRun()
  * a radio link failure, the new gNB of the UE then transmitted no CSI-RS towards it,
  * so the UE kept computing its CSI with the last CSI-RS of its previous cell, and the
  * beamforming kept steering the UE towards its previous gNB. The test moves a UE to a
- * second gNB, either by an X2 handover or by a radio link failure followed by a new
+ * second gNB, either by an Xn handover or by a radio link failure followed by a new
  * connection, and checks that only the target gNB transmits CSI-RS towards it, that
  * the UE processes them (including the CSI-IM that they trigger), and that the UE
  * beam points to the target gNB.
@@ -1074,7 +1074,7 @@ class NrCsiRsAfterCellChangeTestCase : public TestCase
     /**
      * Constructor.
      *
-     * @param handover Whether the UE changes cell by an X2 handover, or by a radio
+     * @param handover Whether the UE changes cell by an Xn handover, or by a radio
      *        link failure and a new connection.
      */
     NrCsiRsAfterCellChangeTestCase(bool handover)
@@ -1087,7 +1087,7 @@ class NrCsiRsAfterCellChangeTestCase : public TestCase
   private:
     void DoRun() override;
 
-    bool m_handover; ///< Whether the UE changes cell by an X2 handover
+    bool m_handover; ///< Whether the UE changes cell by an Xn handover
 };
 
 void
@@ -1181,7 +1181,7 @@ NrCsiRsAfterCellChangeTestCase::DoRun()
     nrHelper->AttachToGnb(ueNetDev.Get(0), gnbNetDev.Get(0));
     if (m_handover)
     {
-        nrHelper->AddX2Interface(gnbContainer);
+        nrHelper->AddXnInterface(gnbContainer);
         nrHelper->HandoverRequest(cellChangeTime,
                                   ueNetDev.Get(0),
                                   gnbNetDev.Get(0),

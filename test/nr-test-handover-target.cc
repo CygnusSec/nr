@@ -371,8 +371,8 @@ NrHandoverTargetTestCase::DoRun()
         ueStaticRouting->SetDefaultRoute(nrEpcHelper->GetUeDefaultGatewayAddress(), 1);
     }
 
-    // Add X2 interface
-    nrHelper->AddX2Interface(gnbNodes);
+    // Add Xn interface
+    nrHelper->AddXnInterface(gnbNodes);
 
     // Connect to trace sources in all gNB
     Config::Connect("/NodeList/*/DeviceList/*/NrGnbRrc/HandoverStart",

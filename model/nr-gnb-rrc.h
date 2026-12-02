@@ -19,7 +19,7 @@
 #include "nr-ccm-rrc-sap.h"
 #include "nr-component-carrier.h"
 #include "nr-epc-gnb-s1-sap.h"
-#include "nr-epc-x2-sap.h"
+#include "nr-epc-xn-sap.h"
 #include "nr-gnb-cmac-sap.h"
 #include "nr-gnb-cphy-sap.h"
 #include "nr-handover-management-sap.h"
@@ -119,9 +119,9 @@ class NR_EXPORT NrUeManager : public Object
      * joins the current gNB as part of a handover procedure
      *
      * @param sourceCellId
-     * @param sourceX2apId
+     * @param sourceXnapId
      */
-    void SetSource(uint16_t sourceCellId, uint16_t sourceX2apId);
+    void SetSource(uint16_t sourceCellId, uint16_t sourceXnapId);
 
     /**
      * @return the cell ID the UE came from when it joined this cell via handover
@@ -220,16 +220,16 @@ class NR_EXPORT NrUeManager : public Object
     void PrepareHandover(uint16_t cellId);
 
     /**
-     * take the necessary actions in response to the reception of an X2 HANDOVER REQUEST ACK message
+     * take the necessary actions in response to the reception of an Xn HANDOVER REQUEST ACK message
      *
      * @param params
      */
-    void RecvHandoverRequestAck(NrEpcX2SapUser::HandoverRequestAckParams params);
+    void RecvHandoverRequestAck(NrEpcXnSapUser::HandoverRequestAckParams params);
 
     /**
      *
      * @return the HandoverPreparationInfo sent by the source gNB to the
-     * target gNB in the X2-based handover procedure
+     * target gNB in the Xn-based handover procedure
      */
     NrRrcSap::RadioResourceConfigDedicated GetRadioResourceConfigForHandoverPreparationInfo();
 
@@ -237,7 +237,7 @@ class NR_EXPORT NrUeManager : public Object
      * @param componentCarrierId target component carrier ID
      *
      * @return retrieve the data that the target gNB needs to send to the source
-     * gNB as the Handover Command in the X2-based handover
+     * gNB as the Handover Command in the Xn-based handover
      * procedure.
      *
      * @note mobility control info is not expected to be filled in
@@ -252,7 +252,7 @@ class NR_EXPORT NrUeManager : public Object
      * Handover Request), the packet is buffered.
      * If state is HANDOVER_LEAVING (i.e. source gNB has received the
      * RRC Connection Reconfiguration, the packet is sent through the
-     * X2 interface.
+     * Xn interface.
      *
      * @param qfi the corresponding QoS flow ID
      * @param p the packet
@@ -261,19 +261,19 @@ class NR_EXPORT NrUeManager : public Object
 
     /**
      *
-     * @return a list of ERAB-to-be-setup items to be put in a X2 HO REQ message
+     * @return a list of ERAB-to-be-setup items to be put in a Xn HO REQ message
      */
-    std::vector<NrEpcX2Sap::ErabToBeSetupItem> GetErabList();
+    std::vector<NrEpcXnSap::ErabToBeSetupItem> GetErabList();
 
     /**
-     * send the UE CONTEXT RELEASE X2 message to the source gNB, thus
-     * successfully terminating an X2 handover procedure
+     * send the UE CONTEXT RELEASE Xn message to the source gNB, thus
+     * successfully terminating an Xn handover procedure
      *
      */
     void SendUeContextRelease();
 
     /**
-     * Take the necessary actions in response to the reception of an X2 HO preparation failure
+     * Take the necessary actions in response to the reception of an Xn HO preparation failure
      * message
      *
      * @param cellId id of the target cell
@@ -281,25 +281,25 @@ class NR_EXPORT NrUeManager : public Object
     void RecvHandoverPreparationFailure(uint16_t cellId);
 
     /**
-     * Take the necessary actions in response to the reception of an X2 SN STATUS TRANSFER message
+     * Take the necessary actions in response to the reception of an Xn SN STATUS TRANSFER message
      *
      * @param params the SN STATUS
      */
-    void RecvSnStatusTransfer(NrEpcX2SapUser::SnStatusTransferParams params);
+    void RecvSnStatusTransfer(NrEpcXnSapUser::SnStatusTransferParams params);
 
     /**
-     * Take the necessary actions in response to the reception of an X2 UE CONTEXT RELEASE message
+     * Take the necessary actions in response to the reception of an Xn UE CONTEXT RELEASE message
      *
      * @param params the SN STATUS
      */
-    void RecvUeContextRelease(NrEpcX2SapUser::UeContextReleaseParams params);
+    void RecvUeContextRelease(NrEpcXnSapUser::UeContextReleaseParams params);
 
     /**
-     * Take the necessary actions in response to the reception of an X2 UE CONTEXT RELEASE message
+     * Take the necessary actions in response to the reception of an Xn UE CONTEXT RELEASE message
      *
      * @param params the SN STATUS
      */
-    void RecvHandoverCancel(NrEpcX2SapUser::HandoverCancelParams params);
+    void RecvHandoverCancel(NrEpcXnSapUser::HandoverCancelParams params);
 
     // METHODS FORWARDED FROM gNB RRC SAP ///////////////////////////////////////
 
@@ -463,13 +463,13 @@ class NR_EXPORT NrUeManager : public Object
      * @brief build handover preparation failure message
      * @return the handover preparation failure message.
      */
-    NrEpcX2Sap::HandoverPreparationFailureParams BuildHoPrepFailMsg();
+    NrEpcXnSap::HandoverPreparationFailureParams BuildHoPrepFailMsg();
 
     /**
      * @brief build handover cancel message
      * @return the handover cancel message.
      */
-    NrEpcX2Sap::HandoverCancelParams BuildHoCancelMsg();
+    NrEpcXnSap::HandoverCancelParams BuildHoCancelMsg();
 
     /**
      * @brief Starts the handover joining timer for the UE.
@@ -497,11 +497,11 @@ class NR_EXPORT NrUeManager : public Object
 
   private:
     /**
-     * Remove the X2-U TEID mapping of a bearer, if it is still this context's.
+     * Remove the Xn-U TEID mapping of a bearer, if it is still this context's.
      *
      * @param gtpTeid The GTP-U TEID of the bearer.
      */
-    void EraseX2uTeid(uint32_t gtpTeid);
+    void EraseXnuTeid(uint32_t gtpTeid);
 
   public:
     /**
@@ -647,8 +647,8 @@ class NR_EXPORT NrUeManager : public Object
      */
     TracedCallback<uint64_t, uint16_t, uint16_t, uint8_t> m_drbCreatedTrace;
 
-    uint16_t m_sourceX2apId;              ///< source X2 ap ID
-    uint16_t m_targetX2apId{0};           ///< target X2 ap ID (0 until the target gives it)
+    uint16_t m_sourceXnapId;              ///< source Xn ap ID
+    uint16_t m_targetXnapId{0};           ///< target Xn ap ID (0 until the target gives it)
     uint16_t m_sourceCellId;              ///< source cell ID
     uint16_t m_targetCellId;              ///< target cell ID
     std::list<uint8_t> m_drbsToBeStarted; ///< DRBS to be started
@@ -683,12 +683,12 @@ class NR_EXPORT NrUeManager : public Object
     /**
      * Time limit before a _handover leaving timeout_ occurs. Set after a
      * handover command is sent. Calling NrGnbRrc::HandoverLeavingTimeout()
-     * when it expires. Cancelled when RRC CONNECTION RE-ESTABLISHMENT or X2
+     * when it expires. Cancelled when RRC CONNECTION RE-ESTABLISHMENT or Xn
      * UE CONTEXT RELEASE is received.
      */
     EventId m_handoverLeavingTimeout;
     /**
-     * Time limit (TRELOCprep) for the target's answer to a handover request,
+     * Time limit (TXnRELOCprep) for the target's answer to a handover request,
      * see NrGnbRrc::HandoverPreparationTimeout(). Cancelled on the answer.
      */
     EventId m_handoverPreparationTimeout;
@@ -703,7 +703,7 @@ class NR_EXPORT NrUeManager : public Object
      * Packet buffer for when UE is doing the handover.
      * The packets are stored with the QFI (QoS Flow ID).
      *
-     * Source gNB starts forwarding data to target gNB through the X2 interface
+     * Source gNB starts forwarding data to target gNB through the Xn interface
      * when it sends RRC Connection Reconfiguration to the UE.
      * Target gNB buffers data until it receives RRC Connection Reconfiguration
      * Complete from the UE.
@@ -753,7 +753,7 @@ class NR_EXPORT NrGnbRrc : public Object
     /// allow MemberNrGnbRrcSapProvider<NrGnbRrc> class friend access
     friend class NrMemberEpcGnbS1SapUser<NrGnbRrc>;
     /// allow NrMemberEpcGnbS1SapUser<NrGnbRrc> class friend access
-    friend class NrEpcX2SpecificEpcX2SapUser<NrGnbRrc>;
+    friend class NrEpcXnSpecificEpcXnSapUser<NrGnbRrc>;
     /// allow NrUeManager class friend access
     friend class NrUeManager;
     /// allow  MemberNrCcmRrcSapUser<NrGnbRrc> class friend access
@@ -783,16 +783,16 @@ class NR_EXPORT NrGnbRrc : public Object
     static TypeId GetTypeId();
 
     /**
-     * Set the X2 SAP this RRC should interact with
-     * @param s the X2 SAP Provider to be used by this RRC entity
+     * Set the Xn SAP this RRC should interact with
+     * @param s the Xn SAP Provider to be used by this RRC entity
      */
-    void SetEpcX2SapProvider(NrEpcX2SapProvider* s);
+    void SetEpcXnSapProvider(NrEpcXnSapProvider* s);
 
     /**
-     * Get the X2 SAP offered by this RRC
-     * @return s the X2 SAP User interface offered to the X2 entity by this RRC entity
+     * Get the Xn SAP offered by this RRC
+     * @return s the Xn SAP User interface offered to the Xn entity by this RRC entity
      */
-    NrEpcX2SapUser* GetEpcX2SapUser();
+    NrEpcXnSapUser* GetEpcXnSapUser();
 
     /**
      * set the CMAC SAP this RRC should interact with
@@ -1162,7 +1162,7 @@ class NR_EXPORT NrGnbRrc : public Object
 
     /**
      * Cancel a handover still in preparation after
-     * `HandoverPreparationTimeoutDuration` (TRELOCprep): the target did not
+     * `HandoverPreparationTimeoutDuration` (TXnRELOCprep): the target did not
      * answer the handover request in time.
      *
      * @param rnti The RNTI of the UE.
@@ -1170,9 +1170,9 @@ class NR_EXPORT NrGnbRrc : public Object
     void HandoverPreparationTimeout(uint16_t rnti);
 
     /**
-     * Send a HandoverRequest through the X2 SAP interface. This method will
+     * Send a HandoverRequest through the Xn SAP interface. This method will
      * trigger a handover which is started by the RRC by sending a handover
-     * request to the target gNB over the X2 interface
+     * request to the target gNB over the Xn interface
      *
      * @param rnti the ID of the UE to be handed over
      * @param cellId the ID of the target gNB
@@ -1293,14 +1293,14 @@ class NR_EXPORT NrGnbRrc : public Object
                                                     Time totalTime);
 
     /**
-     * TracedCallback signature for X2-U forwarded data drop events.
+     * TracedCallback signature for Xn-U forwarded data drop events.
      *
-     * @param [in] sourceCellId the cell that forwarded the packet over X2-U
+     * @param [in] sourceCellId the cell that forwarded the packet over Xn-U
      * @param [in] targetCellId the cell that received and dropped the packet
      * @param [in] gtpTeid the GTP TEID of the forwarded packet with no local mapping
      * @param [in] packet the dropped forwarded packet
      */
-    typedef void (*X2DataForwardingDropTracedCallback)(uint16_t sourceCellId,
+    typedef void (*XnDataForwardingDropTracedCallback)(uint16_t sourceCellId,
                                                        uint16_t targetCellId,
                                                        uint32_t gtpTeid,
                                                        Ptr<const Packet> packet);
@@ -1441,62 +1441,140 @@ class NR_EXPORT NrGnbRrc : public Object
      */
     void DoUeContextReleaseCommand(uint64_t imsi, uint16_t rnti);
 
-    // X2 SAP methods
+    // Xn SAP methods
 
     /**
      * Receive handover request function
      *
-     * @param params NrEpcX2SapUser::HandoverRequestParams
+     * @param params NrEpcXnSapUser::HandoverRequestParams
      */
-    void DoRecvHandoverRequest(NrEpcX2SapUser::HandoverRequestParams params);
+    void DoRecvHandoverRequest(NrEpcXnSapUser::HandoverRequestParams params);
     /**
      * Receive handover request acknowledge function
      *
-     * @param params NrEpcX2SapUser::HandoverRequestAckParams
+     * @param params NrEpcXnSapUser::HandoverRequestAckParams
      */
-    void DoRecvHandoverRequestAck(NrEpcX2SapUser::HandoverRequestAckParams params);
+    void DoRecvHandoverRequestAck(NrEpcXnSapUser::HandoverRequestAckParams params);
     /**
      * Receive handover preparation failure function
      *
-     * @param params NrEpcX2SapUser::HandoverPreparationFailureParams
+     * @param params NrEpcXnSapUser::HandoverPreparationFailureParams
      */
-    void DoRecvHandoverPreparationFailure(NrEpcX2SapUser::HandoverPreparationFailureParams params);
+    void DoRecvHandoverPreparationFailure(NrEpcXnSapUser::HandoverPreparationFailureParams params);
     /**
      * Receive SN status transfer function
      *
-     * @param params NrEpcX2SapUser::SnStatusTransferParams
+     * @param params NrEpcXnSapUser::SnStatusTransferParams
      */
-    void DoRecvSnStatusTransfer(NrEpcX2SapUser::SnStatusTransferParams params);
+    void DoRecvSnStatusTransfer(NrEpcXnSapUser::SnStatusTransferParams params);
     /**
      * Receive UE context release function
      *
-     * @param params NrEpcX2SapUser::UeContextReleaseParams
+     * @param params NrEpcXnSapUser::UeContextReleaseParams
      */
-    void DoRecvUeContextRelease(NrEpcX2SapUser::UeContextReleaseParams params);
+    void DoRecvUeContextRelease(NrEpcXnSapUser::UeContextReleaseParams params);
     /**
      * Receive load information function
      *
-     * @param params NrEpcX2SapUser::LoadInformationParams
+     * @param params NrEpcXnSapUser::LoadInformationParams
      */
-    void DoRecvLoadInformation(NrEpcX2SapUser::LoadInformationParams params);
+    void DoRecvLoadInformation(NrEpcXnSapUser::LoadInformationParams params);
     /**
      * Receive resource status update function
      *
-     * @param params NrEpcX2SapUser::ResourceStatusUpdateParams
+     * @param params NrEpcXnSapUser::ResourceStatusUpdateParams
      */
-    void DoRecvResourceStatusUpdate(NrEpcX2SapUser::ResourceStatusUpdateParams params);
+    void DoRecvResourceStatusUpdate(NrEpcXnSapUser::ResourceStatusUpdateParams params);
     /**
      * Receive UE data function
      *
-     * @param params NrEpcX2SapUser::UeDataParams
+     * @param params NrEpcXnSapUser::UeDataParams
      */
-    void DoRecvUeData(NrEpcX2SapUser::UeDataParams params);
+    void DoRecvUeData(NrEpcXnSapUser::UeDataParams params);
     /**
      * Receive Handover Cancel function.
      *
-     * @param params NrEpcX2SapUser::HandoverCancelParams
+     * @param params NrEpcXnSapUser::HandoverCancelParams
      */
-    void DoRecvHandoverCancel(NrEpcX2SapUser::HandoverCancelParams params);
+    void DoRecvHandoverCancel(NrEpcXnSapUser::HandoverCancelParams params);
+    /**
+     * Receive HANDOVER SUCCESS function (TS 38.423 clause 8.2.7). The message is decoded by the Xn
+     * interface but the gNB RRC does not act on it yet: it is ignored.
+     *
+     * @param params NrEpcXnSapUser::HandoverSuccessParams
+     */
+    void DoRecvHandoverSuccess(NrEpcXnSapUser::HandoverSuccessParams params);
+    /**
+     * Receive CONDITIONAL HANDOVER CANCEL function (TS 38.423 clause 8.2.9). The message is decoded
+     * by the Xn interface but the gNB RRC does not act on it yet: it is ignored.
+     *
+     * @param params NrEpcXnSapUser::ConditionalHandoverCancelParams
+     */
+    void DoRecvConditionalHandoverCancel(NrEpcXnSapUser::ConditionalHandoverCancelParams params);
+    /**
+     * Receive EARLY STATUS TRANSFER function (TS 38.423 clause 8.2.10). The message is decoded by
+     * the Xn interface but the gNB RRC does not act on it yet: it is ignored.
+     *
+     * @param params NrEpcXnSapUser::EarlyStatusTransferParams
+     */
+    void DoRecvEarlyStatusTransfer(NrEpcXnSapUser::EarlyStatusTransferParams params);
+    /**
+     * Receive LTM information transfer function (model message, see
+     * NrEpcXnSap::LtmInformationParams). The message is decoded by the Xn interface but the gNB RRC
+     * does not act on it yet: it is ignored.
+     *
+     * @param params NrEpcXnSapUser::LtmInformationParams
+     */
+    void DoRecvLtmInformation(NrEpcXnSapUser::LtmInformationParams params);
+    /**
+     * Receive RETRIEVE UE CONTEXT REQUEST function (TS 38.423 clause 8.2.4). The message is decoded
+     * by the Xn interface but the gNB RRC does not act on it yet: it is ignored.
+     *
+     * @param params NrEpcXnSapUser::RetrieveUeContextRequestParams
+     */
+    void DoRecvRetrieveUeContextRequest(NrEpcXnSapUser::RetrieveUeContextRequestParams params);
+    /**
+     * Receive RETRIEVE UE CONTEXT RESPONSE function (TS 38.423 clause 8.2.4). The message is
+     * decoded by the Xn interface but the gNB RRC does not act on it yet: it is ignored.
+     *
+     * @param params NrEpcXnSapUser::RetrieveUeContextResponseParams
+     */
+    void DoRecvRetrieveUeContextResponse(NrEpcXnSapUser::RetrieveUeContextResponseParams params);
+    /**
+     * Receive RETRIEVE UE CONTEXT FAILURE function (TS 38.423 clause 8.2.4). The message is decoded
+     * by the Xn interface but the gNB RRC does not act on it yet: it is ignored.
+     *
+     * @param params NrEpcXnSapUser::RetrieveUeContextFailureParams
+     */
+    void DoRecvRetrieveUeContextFailure(NrEpcXnSapUser::RetrieveUeContextFailureParams params);
+    /**
+     * Receive LTM CONFIGURATION UPDATE function (TS 38.423 V19 clause 8.6.1). The message is
+     * decoded by the Xn interface but the gNB RRC does not act on it yet: it is ignored.
+     *
+     * @param params NrEpcXnSapUser::LtmConfigurationUpdateParams
+     */
+    void DoRecvLtmConfigurationUpdate(NrEpcXnSapUser::LtmConfigurationUpdateParams params);
+    /**
+     * Receive LTM CONFIGURATION UPDATE ACKNOWLEDGE function (TS 38.423 V19 clause 8.6.1). The
+     * message is decoded by the Xn interface but the gNB RRC does not act on it yet: it is ignored.
+     *
+     * @param params NrEpcXnSapUser::LtmConfigurationUpdateAckParams
+     */
+    void DoRecvLtmConfigurationUpdateAck(NrEpcXnSapUser::LtmConfigurationUpdateAckParams params);
+    /**
+     * Receive S-NODE ADDITION REQUEST function (TS 38.423 clause 8.3.1). The message is decoded by
+     * the Xn interface but the gNB RRC does not act on it yet: it is ignored.
+     *
+     * @param params NrEpcXnSapUser::SnAdditionRequestParams
+     */
+    void DoRecvSnAdditionRequest(NrEpcXnSapUser::SnAdditionRequestParams params);
+    /**
+     * Receive S-NODE ADDITION REQUEST ACKNOWLEDGE function (TS 38.423 clause 8.3.1). The message is
+     * decoded by the Xn interface but the gNB RRC does not act on it yet: it is ignored.
+     *
+     * @param params NrEpcXnSapUser::SnAdditionRequestAckParams
+     */
+    void DoRecvSnAdditionRequestAck(NrEpcXnSapUser::SnAdditionRequestAckParams params);
 
     // CMAC SAP methods
 
@@ -1595,9 +1673,9 @@ class NR_EXPORT NrGnbRrc : public Object
     /**
      * Send load information function
      *
-     * @param params NrEpcX2Sap::LoadInformationParams
+     * @param params NrEpcXnSap::LoadInformationParams
      */
-    void DoSendLoadInformation(NrEpcX2Sap::LoadInformationParams params);
+    void DoSendLoadInformation(NrEpcXnSap::LoadInformationParams params);
 
     // Internal methods
 
@@ -1651,11 +1729,11 @@ class NR_EXPORT NrGnbRrc : public Object
 
   public:
     /**
-     * Add a neighbour with an X2 interface
+     * Add a neighbour with an Xn interface
      *
      * @param cellId neighbouring cell id
      */
-    void AddX2Neighbour(uint16_t cellId);
+    void AddXnNeighbour(uint16_t cellId);
 
     /**
      * @brief Associate this RRC entity with a particular CSG information.
@@ -1758,10 +1836,10 @@ class NR_EXPORT NrGnbRrc : public Object
 
     Callback<void, Ptr<Packet>> m_forwardUpCallback; ///< forward up callback function
 
-    /// Interface to receive messages from neighbour eNodeB over the X2 interface.
-    NrEpcX2SapUser* m_x2SapUser;
-    /// Interface to send messages to neighbour eNodeB over the X2 interface.
-    NrEpcX2SapProvider* m_x2SapProvider;
+    /// Interface to receive messages from neighbour eNodeB over the Xn interface.
+    NrEpcXnSapUser* m_xnSapUser;
+    /// Interface to send messages to neighbour eNodeB over the Xn interface.
+    NrEpcXnSapProvider* m_xnSapProvider;
 
     /// Receive API calls from the eNodeB MAC instance.
     std::vector<NrGnbCmacSapUser*> m_cmacSapUser;
@@ -1814,7 +1892,7 @@ class NR_EXPORT NrGnbRrc : public Object
     uint16_t m_lastAllocatedRnti;
     /**
      * RNTIs of UE contexts destroyed while a handover was still in progress, kept out of the
-     * allocation pool until the X2 exchange that names them concludes. Reusing one straight
+     * allocation pool until the Xn exchange that names them concludes. Reusing one straight
      * away would make a late UE CONTEXT RELEASE address whichever UE inherited it.
      */
     std::map<uint16_t, EventId> m_reservedRntis;
@@ -1857,15 +1935,15 @@ class NR_EXPORT NrGnbRrc : public Object
     /// List of measurement identities which are intended for component carrier management purposes.
     std::set<uint8_t> m_componentCarrierMeasIds;
 
-    /// X2uTeidInfo structure
-    struct NR_EXPORT X2uTeidInfo
+    /// XnuTeidInfo structure
+    struct NR_EXPORT XnuTeidInfo
     {
         uint16_t rnti; ///< RNTI
         uint8_t drbid; ///< DRBID
     };
 
     /// TEID, RNTI, DRBID
-    std::map<uint32_t, X2uTeidInfo> m_x2uTeidInfoMap;
+    std::map<uint32_t, XnuTeidInfo> m_xnuTeidInfoMap;
 
     /**
      * The `DefaultTransmissionMode` attribute. The default UEs' transmission
@@ -1895,7 +1973,7 @@ class NR_EXPORT NrGnbRrc : public Object
      */
     int8_t m_qRxLevMin;
     /**
-     * The `AdmitHandoverRequest` attribute. Whether to admit an X2 handover
+     * The `AdmitHandoverRequest` attribute. Whether to admit an Xn handover
      * request from another gNB.
      */
     bool m_admitHandoverRequest;
@@ -1943,7 +2021,7 @@ class NR_EXPORT NrGnbRrc : public Object
     /**
      * The `HandoverJoiningTimeoutDuration` attribute. After accepting a handover
      * request, if no RRC CONNECTION RECONFIGURATION COMPLETE is received before
-     * this time, the UE context is destroyed. Must account for reception of X2
+     * this time, the UE context is destroyed. Must account for reception of Xn
      * HO REQ ACK by source gNB, transmission of the Handover Command,
      * non-contention-based random access and reception of the RRC CONNECTION
      * RECONFIGURATION COMPLETE message.
@@ -1964,12 +2042,12 @@ class NR_EXPORT NrGnbRrc : public Object
     std::map<uint64_t, Time> m_handoverTriggerTime;
     /**
      * The `HandoverLeavingTimeoutDuration` attribute. After issuing a Handover
-     * Command, if neither RRC CONNECTION RE-ESTABLISHMENT nor X2 UE Context
+     * Command, if neither RRC CONNECTION RE-ESTABLISHMENT nor Xn UE Context
      * Release has been previously received, the UE context is destroyed.
      */
     Time m_handoverLeavingTimeoutDuration;
     /**
-     * The `HandoverPreparationTimeoutDuration` attribute (TRELOCprep), see
+     * The `HandoverPreparationTimeoutDuration` attribute (TXnRELOCprep), see
      * HandoverPreparationTimeout().
      */
     Time m_handoverPreparationTimeoutDuration;
@@ -2046,7 +2124,7 @@ class NR_EXPORT NrGnbRrc : public Object
     TracedCallback<uint64_t, uint16_t, uint16_t> m_handoverFailureLeavingTrace;
     /**
      * The 'HandoverFailurePreparation' Trace source. Fired when a handover
-     * preparation times out (TRELOCprep) at the source gNB.
+     * preparation times out (TXnRELOCprep) at the source gNB.
      */
     TracedCallback<uint64_t, uint16_t, uint16_t> m_handoverFailurePreparationTrace;
     /**
@@ -2056,12 +2134,12 @@ class NR_EXPORT NrGnbRrc : public Object
      */
     TracedCallback<uint64_t, uint16_t, uint16_t> m_handoverFailureJoiningTrace;
     /**
-     * The 'X2DataForwardingDrop' Trace source. Fired when a UE-data packet forwarded over X2-U is
-     * dropped because there is no matching X2-U TEID mapping (the packet arrived outside the
+     * The 'XnDataForwardingDrop' Trace source. Fired when a UE-data packet forwarded over Xn-U is
+     * dropped because there is no matching Xn-U TEID mapping (the packet arrived outside the
      * handover data-forwarding window, i.e. before the target bearer is set up or after it is
      * torn down at handover completion).
      */
-    TracedCallback<uint16_t, uint16_t, uint32_t, Ptr<const Packet>> m_x2DataForwardingDropTrace;
+    TracedCallback<uint16_t, uint16_t, uint32_t, Ptr<const Packet>> m_xnDataForwardingDropTrace;
 
     uint16_t m_numberOfComponentCarriers; ///< number of component carriers
 

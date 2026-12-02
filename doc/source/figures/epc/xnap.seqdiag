@@ -8,7 +8,7 @@ diagram {
 
    === SN status transfer + data forwarding ===
    SrcGnb ->> TgtGnb [label="SN STATUS TRANSFER"]
-   SrcGnb ->> TgtGnb [label="X2-U DATA FORWARDING (GTP-U)"]
+   SrcGnb ->> TgtGnb [label="Xn-U DATA FORWARDING (GTP-U)"]
 
    === Completion ===
    SrcGnb <<- TgtGnb [label="UE CONTEXT RELEASE"]

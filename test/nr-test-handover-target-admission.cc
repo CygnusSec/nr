@@ -199,7 +199,7 @@ NrHandoverTargetAdmissionTestCase::CountHandovers()
         nrHelper->AttachToGnb(ueDevices.Get(i), gnbDevices.Get(0));
     }
 
-    nrHelper->AddX2Interface(gnbNodes);
+    nrHelper->AddXnInterface(gnbNodes);
 
     // Count successful handovers observed at the gNB RRC.
     Config::Connect("/NodeList/*/DeviceList/*/$ns3::NrGnbNetDevice/NrGnbRrc/HandoverEndOk",

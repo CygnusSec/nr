@@ -205,8 +205,8 @@ References
 
 .. [TS36413] 3GPP TS 36.413, "Evolved Universal Terrestrial Radio Access Network (E-UTRAN); S1 Application Protocol (S1AP)".
 
-.. [TS36420] 3GPP TS 36.420, "Evolved Universal Terrestrial Radio Access Network (E-UTRAN); X2 general aspects and principles".
+.. [TS36420] 3GPP TS 36.420, "Evolved Universal Terrestrial Radio Access Network (E-UTRAN); Xn general aspects and principles".
 
-.. [TS36423] 3GPP TS 36.423, "Evolved Universal Terrestrial Radio Access Network (E-UTRAN); X2 Application Protocol (X2AP)".
+.. [TS36423] 3GPP TS 36.423, "Evolved Universal Terrestrial Radio Access Network (E-UTRAN); Xn Application Protocol (XnAP)".
 
 .. [R4-081920] 3GPP TSGR4_48 R4-081920 "LTE PDCCH/PCFICH Demodulation Performance Results with Implementation Margin"

@@ -13,7 +13,7 @@ For example, LTE's ``EpcEnbApplication`` is the counterpart for NR's ``NrEpcGnbA
 For model details see: https://www.nsnam.org/docs/models/html/lte-design.html#epc-model
 
 The 4G EPC architecture (current) includes the S1 interface, S1 Application Protocol in
-the control plane, the S1 User Plane (GTP-U tunneling), the X2 interface for inter-eNB
+the control plane, the S1 User Plane (GTP-U tunneling), the Xn interface for inter-eNB
 communication. These would need to be significantly revised for a 5G standalone (SA)
 Core (5GC), including moving to a SIP-based 5GC NAS, replacement of S1-AP with the NGAP
 protocol, implementation of the UPF, the N4 interface (PFCP protocol), the inter-gNB
@@ -40,8 +40,8 @@ front of the built-in core.
 
 ``NrRanEpcHelper`` implements the RAN side of the interfaces for such subclasses, without
 creating any core network node: ``AddGnb()`` installs the ``NrEpcGnbApplication`` and the
-``NrEpcX2`` entity of each gNB and connects them to its RRC, ``AddX2Interface()`` creates the
-X2 links, and ``AddS1Interface()`` creates the S1-U endpoint of the gNB and then calls
+``NrEpcXn`` entity of each gNB and connects them to its RRC, ``AddXnInterface()`` creates the
+Xn links, and ``AddS1Interface()`` creates the S1-U endpoint of the gNB and then calls
 ``ConnectGnbToCore()``, which subclasses implement to connect the ``NrEpcS1apSapMme`` and
 ``NrEpcS1apSapGnb`` SAPs of the gNB application to their core network. The built-in core
 (``NrNoBackhaulEpcHelper`` and ``NrPointToPointEpcHelper``) is a subclass of
@@ -73,7 +73,7 @@ subscriber of the core network of the EPC helper set when the UE is installed (i
 network); the QoS flows of a UE are always activated in its home network. The core networks must
 have different UE networks (``NrNoBackhaulEpcHelper::UeIpv4Network`` attribute); the addresses
 of their internal links are selected by their index in the simulation (the first core network
-uses 10.0.0.0, 11.0.0.0, 12.0.0.0, 13.0.0.0 and 14.0.0.0 for its S1-U, S1-AP, X2, S11 and S5
+uses 10.0.0.0, 11.0.0.0, 12.0.0.0, 13.0.0.0 and 14.0.0.0 for its S1-U, S1-AP, Xn, S11 and S5
 links, the second one 10.1.0.0, 11.1.0.0, and so on), as are the networks of their remote hosts
 (1.0.0.0/8 for the first one, 1.1.0.0/16 for the second one, and so on) and their IPv6
 prefixes.
@@ -437,7 +437,7 @@ Control-plane procedures
 The following sequence diagrams show the end-to-end control-plane message exchanges as modelled,
 across the UE, gNB, MME, SGW and PGW. Two modelling conventions matter when reading them: the S1-AP
 primitives are direct in-process SAP calls between ``NrEpcGnbApplication`` and ``NrEpcMmeApplication``
-(they are not serialized), whereas the GTP-C (S11/S5) and X2-AP messages are real UDP packets; and
+(they are not serialized), whereas the GTP-C (S11/S5) and Xn-AP messages are real UDP packets; and
 there is no ``InitialContextSetupResponse`` and no explicit NAS PDU on the wire, since the NAS is
 modelled as the ``NrEpcUeNas`` state machine (see the :doc:`NAS <nas-layer>` section).
 
@@ -457,12 +457,12 @@ and installs its uplink ``NrQosRule`` classifier.
 
    Initial attach and default/dedicated QoS-flow (bearer) activation.
 
-X2-based handover
+Xn-based handover
 #################
-:numref:`fig-epc-handover` gives the EPC control-plane view of an X2-based handover: X2 preparation
-(Handover Request / Acknowledge), SN status transfer and X2-U data forwarding, then, once the UE has
+:numref:`fig-epc-handover` gives the EPC control-plane view of an Xn-based handover: Xn preparation
+(Handover Request / Acknowledge), SN status transfer and Xn-U data forwarding, then, once the UE has
 accessed the target, the S1-AP Path Switch Request that triggers the GTP-C Modify Flow exchange
-(S11/S5) to move the downlink path to the target gNB, and finally the X2 UE Context Release that frees
+(S11/S5) to move the downlink path to the target gNB, and finally the Xn UE Context Release that frees
 the source. The radio-side view of the same procedure is in the :doc:`RRC <rrc-layer>` section.
 
 .. _fig-epc-handover:
@@ -470,7 +470,7 @@ the source. The radio-side view of the same procedure is in the :doc:`RRC <rrc-l
 .. figure:: figures/epc/handover.*
    :align: center
 
-   EPC control-plane view of an X2-based handover (path switch).
+   EPC control-plane view of an Xn-based handover (path switch).
 
 Connection release and teardown
 ###############################
@@ -491,8 +491,8 @@ procedure (S11/S5), which removes its flows from the SGW and the PGW.
 
 EPC interfaces
 ==============
-The EPC / core-network interfaces (S1, S5, S11 and X2) are documented in the dedicated
+The EPC / core-network interfaces (S1, S5, S11 and Xn) are documented in the dedicated
 :doc:`Interfaces <s1-interface>` chapter: see the :doc:`S1 <s1-interface>`, :doc:`S5 <s5-interface>`,
-:doc:`S11 <s11-interface>` and :doc:`X2 <x2-interface>` interface sections. The identifier mapping
+:doc:`S11 <s11-interface>` and :doc:`Xn <xn-interface>` interface sections. The identifier mapping
 (QFI, E-RAB ID, DRBID, LCID) and TEID-independence relationships described above are referenced from
 those pages rather than repeated.

@@ -4,9 +4,9 @@
 
 /**
  * @ingroup test
- * @file nr-test-handover-x2-races.cc
+ * @file nr-test-handover-xn-races.cc
  *
- * @brief Test suite `nr-handover-x2-races`: X2 handovers whose messages race against another
+ * @brief Test suite `nr-handover-xn-races`: Xn handovers whose messages race against another
  * event of the same UE. Two gNBs on one carrier, one UE with a downlink UDP flow, and handovers
  * requested explicitly (no handover algorithm):
  *
@@ -31,15 +31,15 @@
 
 using namespace ns3;
 
-NS_LOG_COMPONENT_DEFINE("NrHandoverX2RacesTest");
+NS_LOG_COMPONENT_DEFINE("NrHandoverXnRacesTest");
 
 /**
  * @ingroup nr-test
  *
  * @brief Scenario shared by the test cases: two gNBs 6 km apart on one carrier, connected by
- * X2, and one UE with a downlink UDP flow, attached to the first gNB.
+ * Xn, and one UE with a downlink UDP flow, attached to the first gNB.
  */
-class NrHandoverX2RacesTestCase : public TestCase
+class NrHandoverXnRacesTestCase : public TestCase
 {
   public:
     /**
@@ -48,15 +48,15 @@ class NrHandoverX2RacesTestCase : public TestCase
      * @param name the test case name
      * @param useIdealRrc whether to use the ideal RRC protocol
      */
-    NrHandoverX2RacesTestCase(const std::string& name, bool useIdealRrc);
+    NrHandoverXnRacesTestCase(const std::string& name, bool useIdealRrc);
 
   protected:
     /**
      * Build the scenario.
      *
-     * @param x2LinkDelay the delay of the X2 link
+     * @param xnLinkDelay the delay of the Xn link
      */
-    void CreateScenario(Time x2LinkDelay);
+    void CreateScenario(Time xnLinkDelay);
 
     /**
      * Run the simulation and restore the global state.
@@ -80,12 +80,12 @@ class NrHandoverX2RacesTestCase : public TestCase
     void RequestHandover(uint32_t sourceIndex);
 
     /**
-     * Install an error model on what a gNB receives from the other over X2.
+     * Install an error model on what a gNB receives from the other over Xn.
      *
      * @param gnbIndex the index of the receiving gNB
      * @param errorModel the error model
      */
-    void InstallX2ErrorModel(uint32_t gnbIndex, Ptr<ErrorModel> errorModel);
+    void InstallXnErrorModel(uint32_t gnbIndex, Ptr<ErrorModel> errorModel);
 
     /**
      * Check that the UE and its serving gNB are both connected normally.
@@ -167,26 +167,26 @@ class NrHandoverX2RacesTestCase : public TestCase
     uint64_t m_previousRun{1};            ///< RNG run to restore
 };
 
-NrHandoverX2RacesTestCase::NrHandoverX2RacesTestCase(const std::string& name, bool useIdealRrc)
+NrHandoverXnRacesTestCase::NrHandoverXnRacesTestCase(const std::string& name, bool useIdealRrc)
     : TestCase(name + (useIdealRrc ? ", ideal RRC" : ", real RRC")),
       m_useIdealRrc(useIdealRrc)
 {
 }
 
 Ptr<NrGnbRrc>
-NrHandoverX2RacesTestCase::GetGnbRrc(uint32_t gnbIndex) const
+NrHandoverXnRacesTestCase::GetGnbRrc(uint32_t gnbIndex) const
 {
     return m_gnbDevices.Get(gnbIndex)->GetObject<NrGnbNetDevice>()->GetRrc();
 }
 
 Ptr<NrUeRrc>
-NrHandoverX2RacesTestCase::GetUeRrc() const
+NrHandoverXnRacesTestCase::GetUeRrc() const
 {
     return m_ueDevice->GetObject<NrUeNetDevice>()->GetRrc();
 }
 
 void
-NrHandoverX2RacesTestCase::CreateScenario(Time x2LinkDelay)
+NrHandoverXnRacesTestCase::CreateScenario(Time xnLinkDelay)
 {
     m_previousSeed = RngSeedManager::GetSeed();
     m_previousRun = RngSeedManager::GetRun();
@@ -199,7 +199,7 @@ NrHandoverX2RacesTestCase::CreateScenario(Time x2LinkDelay)
 
     m_nrHelper = CreateObject<NrHelper>();
     Ptr<NrPointToPointEpcHelper> epcHelper = CreateObject<NrPointToPointEpcHelper>();
-    epcHelper->SetAttribute("X2LinkDelay", TimeValue(x2LinkDelay));
+    epcHelper->SetAttribute("XnLinkDelay", TimeValue(xnLinkDelay));
     m_nrHelper->SetEpcHelper(epcHelper);
     m_nrHelper->SetAttribute("UseIdealRrc", BooleanValue(m_useIdealRrc));
     m_nrHelper->SetHandoverAlgorithmType("ns3::NrNoOpHandoverAlgorithm");
@@ -270,7 +270,7 @@ NrHandoverX2RacesTestCase::CreateScenario(Time x2LinkDelay)
     clientApps.Start(MilliSeconds(50));
     sinkApps.Start(MilliSeconds(40));
 
-    // A dedicated flow, so that each handover moves a bearer with an X2-U
+    // A dedicated flow, so that each handover moves a bearer with an Xn-U
     // tunnel besides the default one.
     NrQosFlow flow(NrQosFlow::NGBR_VIDEO_TCP_DEFAULT);
     Ptr<NrQosRule> rule = Create<NrQosRule>();
@@ -280,19 +280,19 @@ NrHandoverX2RacesTestCase::CreateScenario(Time x2LinkDelay)
     rule->Add(dlpf);
     m_nrHelper->ActivateDedicatedQosFlow(m_ueDevice, flow, rule);
 
-    m_nrHelper->AddX2Interface(m_gnbNodes);
+    m_nrHelper->AddXnInterface(m_gnbNodes);
 
     Config::Connect("/NodeList/*/DeviceList/*/$ns3::NrGnbNetDevice/NrGnbRrc/HandoverEndOk",
-                    MakeCallback(&NrHandoverX2RacesTestCase::HandoverEndOk, this));
+                    MakeCallback(&NrHandoverXnRacesTestCase::HandoverEndOk, this));
     Config::Connect(
         "/NodeList/*/DeviceList/*/$ns3::NrGnbNetDevice/NrGnbRrc/HandoverFailurePreparation",
-        MakeCallback(&NrHandoverX2RacesTestCase::HandoverFailurePreparation, this));
+        MakeCallback(&NrHandoverXnRacesTestCase::HandoverFailurePreparation, this));
     Config::Connect("/NodeList/*/DeviceList/*/$ns3::NrGnbNetDevice/NrGnbRrc/HandoverFailureJoining",
-                    MakeCallback(&NrHandoverX2RacesTestCase::HandoverFailureJoining, this));
+                    MakeCallback(&NrHandoverXnRacesTestCase::HandoverFailureJoining, this));
 }
 
 void
-NrHandoverX2RacesTestCase::RunScenario(Time stopTime)
+NrHandoverXnRacesTestCase::RunScenario(Time stopTime)
 {
     Simulator::Stop(stopTime);
     Simulator::Run();
@@ -309,7 +309,7 @@ NrHandoverX2RacesTestCase::RunScenario(Time stopTime)
 }
 
 void
-NrHandoverX2RacesTestCase::MoveUeTo(uint32_t gnbIndex)
+NrHandoverXnRacesTestCase::MoveUeTo(uint32_t gnbIndex)
 {
     Vector position = m_gnbNodes.Get(gnbIndex)->GetObject<MobilityModel>()->GetPosition();
     position.y += 100;
@@ -317,7 +317,7 @@ NrHandoverX2RacesTestCase::MoveUeTo(uint32_t gnbIndex)
 }
 
 void
-NrHandoverX2RacesTestCase::RequestHandover(uint32_t sourceIndex)
+NrHandoverXnRacesTestCase::RequestHandover(uint32_t sourceIndex)
 {
     m_nrHelper->HandoverRequest(Seconds(0),
                                 m_ueDevice,
@@ -326,9 +326,9 @@ NrHandoverX2RacesTestCase::RequestHandover(uint32_t sourceIndex)
 }
 
 void
-NrHandoverX2RacesTestCase::InstallX2ErrorModel(uint32_t gnbIndex, Ptr<ErrorModel> errorModel)
+NrHandoverXnRacesTestCase::InstallXnErrorModel(uint32_t gnbIndex, Ptr<ErrorModel> errorModel)
 {
-    // The X2 device of the gNB is its point-to-point device to the other gNB
+    // The Xn device of the gNB is its point-to-point device to the other gNB
     Ptr<Node> receiver = m_gnbNodes.Get(gnbIndex);
     bool found = false;
     for (uint32_t i = 0; i < receiver->GetNDevices(); ++i)
@@ -348,11 +348,11 @@ NrHandoverX2RacesTestCase::InstallX2ErrorModel(uint32_t gnbIndex, Ptr<ErrorModel
             }
         }
     }
-    NS_TEST_ASSERT_MSG_EQ(found, true, "X2 device of gNB " << gnbIndex << " not found");
+    NS_TEST_ASSERT_MSG_EQ(found, true, "Xn device of gNB " << gnbIndex << " not found");
 }
 
 void
-NrHandoverX2RacesTestCase::CheckConnected(uint32_t gnbIndex)
+NrHandoverXnRacesTestCase::CheckConnected(uint32_t gnbIndex)
 {
     Ptr<NrUeRrc> ueRrc = GetUeRrc();
     Ptr<NrGnbRrc> gnbRrc = GetGnbRrc(gnbIndex);
@@ -377,7 +377,7 @@ NrHandoverX2RacesTestCase::CheckConnected(uint32_t gnbIndex)
 }
 
 void
-NrHandoverX2RacesTestCase::CheckContextCount(uint32_t gnbIndex, std::size_t expected)
+NrHandoverXnRacesTestCase::CheckContextCount(uint32_t gnbIndex, std::size_t expected)
 {
     NS_TEST_ASSERT_MSG_EQ(GetGnbRrc(gnbIndex)->GetUeMap().size(),
                           expected,
@@ -386,7 +386,7 @@ NrHandoverX2RacesTestCase::CheckContextCount(uint32_t gnbIndex, std::size_t expe
 }
 
 void
-NrHandoverX2RacesTestCase::CheckDataFlowing()
+NrHandoverXnRacesTestCase::CheckDataFlowing()
 {
     uint64_t rx = m_dlSink->GetTotalRx();
     // Half of what a flow of 100 bytes per 5 ms delivers in 100 ms
@@ -398,7 +398,7 @@ NrHandoverX2RacesTestCase::CheckDataFlowing()
 }
 
 void
-NrHandoverX2RacesTestCase::HandoverEndOk(std::string /* context */,
+NrHandoverXnRacesTestCase::HandoverEndOk(std::string /* context */,
                                          uint64_t /* imsi */,
                                          uint16_t /* cellId */,
                                          uint16_t /* rnti */)
@@ -407,7 +407,7 @@ NrHandoverX2RacesTestCase::HandoverEndOk(std::string /* context */,
 }
 
 void
-NrHandoverX2RacesTestCase::HandoverFailurePreparation(std::string /* context */,
+NrHandoverXnRacesTestCase::HandoverFailurePreparation(std::string /* context */,
                                                       uint64_t /* imsi */,
                                                       uint16_t /* rnti */,
                                                       uint16_t cellId)
@@ -417,7 +417,7 @@ NrHandoverX2RacesTestCase::HandoverFailurePreparation(std::string /* context */,
 }
 
 void
-NrHandoverX2RacesTestCase::HandoverFailureJoining(std::string /* context */,
+NrHandoverXnRacesTestCase::HandoverFailureJoining(std::string /* context */,
                                                   uint64_t /* imsi */,
                                                   uint16_t /* rnti */,
                                                   uint16_t /* cellId */)
@@ -428,9 +428,9 @@ NrHandoverX2RacesTestCase::HandoverFailureJoining(std::string /* context */,
 /**
  * @ingroup nr-test
  *
- * @brief Error model that drops one X2 UE CONTEXT RELEASE message, and nothing else.
+ * @brief Error model that drops one Xn UE CONTEXT RELEASE message, and nothing else.
  */
-class NrX2UeContextReleaseDropModel : public ErrorModel
+class NrXnUeContextReleaseDropModel : public ErrorModel
 {
   public:
     /**
@@ -448,15 +448,15 @@ class NrX2UeContextReleaseDropModel : public ErrorModel
 };
 
 void
-NrX2UeContextReleaseDropModel::DropNth(uint32_t n)
+NrXnUeContextReleaseDropModel::DropNth(uint32_t n)
 {
     m_countdown = n;
 }
 
 bool
-NrX2UeContextReleaseDropModel::DoCorrupt(Ptr<Packet> p)
+NrXnUeContextReleaseDropModel::DoCorrupt(Ptr<Packet> p)
 {
-    const uint16_t x2cUdpPort = 4444;
+    const uint16_t xncUdpPort = 4444;
     Ptr<Packet> packet = p->Copy();
     PppHeader pppHeader;
     Ipv4Header ipv4Header;
@@ -468,13 +468,13 @@ NrX2UeContextReleaseDropModel::DoCorrupt(Ptr<Packet> p)
         return false;
     }
     packet->RemoveHeader(udpHeader);
-    if (udpHeader.GetDestinationPort() != x2cUdpPort)
+    if (udpHeader.GetDestinationPort() != xncUdpPort)
     {
         return false;
     }
-    NrEpcX2Header x2Header;
-    packet->RemoveHeader(x2Header);
-    if (x2Header.GetProcedureCode() != NrEpcX2Header::UeContextRelease || m_countdown == 0)
+    NrEpcXnHeader xnHeader;
+    packet->RemoveHeader(xnHeader);
+    if (xnHeader.GetProcedureCode() != NrEpcXnHeader::UeContextRelease || m_countdown == 0)
     {
         return false;
     }
@@ -482,7 +482,7 @@ NrX2UeContextReleaseDropModel::DoCorrupt(Ptr<Packet> p)
 }
 
 void
-NrX2UeContextReleaseDropModel::DoReset()
+NrXnUeContextReleaseDropModel::DoReset()
 {
     m_countdown = 0;
 }
@@ -493,27 +493,27 @@ NrX2UeContextReleaseDropModel::DoReset()
  * @brief A UE handed back to the cell it has just left.
  *
  * Each handover is requested as soon as the previous one ends, so the cell the UE returns to
- * sets up the bearers of a UE whose previous context (and X2-U tunnel mapping, which the
+ * sets up the bearers of a UE whose previous context (and Xn-U tunnel mapping, which the
  * returning bearers reuse) it has only just released, or not yet. The handovers must all
  * complete, each cell must end with the contexts of the UEs it serves only, and data must
  * flow after the last one.
  *
  * With a lost release, the UE CONTEXT RELEASE that ends the third handover (out of the first
  * gNB, which the UE had entered by the second handover) does not arrive: the context the UE
- * left there, with its X2-U tunnel mapping, lasts until the handover leaving timeout, and
+ * left there, with its Xn-U tunnel mapping, lasts until the handover leaving timeout, and
  * the UE is handed back before that.
  */
-class NrHandoverQuickReturnTestCase : public NrHandoverX2RacesTestCase
+class NrHandoverQuickReturnTestCase : public NrHandoverXnRacesTestCase
 {
   public:
     /**
      * Constructor.
      *
      * @param useIdealRrc whether to use the ideal RRC protocol
-     * @param x2LinkDelay the delay of the X2 link
+     * @param xnLinkDelay the delay of the Xn link
      * @param lostRelease whether the UE CONTEXT RELEASE of the third handover is lost
      */
-    NrHandoverQuickReturnTestCase(bool useIdealRrc, Time x2LinkDelay, bool lostRelease);
+    NrHandoverQuickReturnTestCase(bool useIdealRrc, Time xnLinkDelay, bool lostRelease);
 
   private:
     void DoRun() override;
@@ -526,18 +526,18 @@ class NrHandoverQuickReturnTestCase : public NrHandoverX2RacesTestCase
     void HandBack();
 
     static constexpr uint32_t N_HANDOVERS = 6; ///< number of handovers of the UE
-    Time m_x2LinkDelay;                        ///< the delay of the X2 link
+    Time m_xnLinkDelay;                        ///< the delay of the Xn link
     bool m_lostRelease;                        ///< whether a UE CONTEXT RELEASE is lost
 };
 
 NrHandoverQuickReturnTestCase::NrHandoverQuickReturnTestCase(bool useIdealRrc,
-                                                             Time x2LinkDelay,
+                                                             Time xnLinkDelay,
                                                              bool lostRelease)
-    : NrHandoverX2RacesTestCase("UE handed back as soon as a handover ends, X2 delay " +
-                                    std::to_string(x2LinkDelay.GetMilliSeconds()) + " ms" +
+    : NrHandoverXnRacesTestCase("UE handed back as soon as a handover ends, Xn delay " +
+                                    std::to_string(xnLinkDelay.GetMilliSeconds()) + " ms" +
                                     (lostRelease ? ", lost UE context release" : ""),
                                 useIdealRrc),
-      m_x2LinkDelay(x2LinkDelay),
+      m_xnLinkDelay(xnLinkDelay),
       m_lostRelease(lostRelease)
 {
 }
@@ -548,7 +548,7 @@ NrHandoverQuickReturnTestCase::HandoverEndOk(std::string context,
                                              uint16_t cellId,
                                              uint16_t rnti)
 {
-    NrHandoverX2RacesTestCase::HandoverEndOk(context, imsi, cellId, rnti);
+    NrHandoverXnRacesTestCase::HandoverEndOk(context, imsi, cellId, rnti);
     if (m_handoverEndOk < N_HANDOVERS)
     {
         HandBack();
@@ -581,15 +581,15 @@ NrHandoverQuickReturnTestCase::DoRun()
     // is still there when the UE returns, and gone at the end.
     Config::SetDefault("ns3::NrGnbRrc::HandoverLeavingTimeoutDuration",
                        TimeValue(MilliSeconds(1000)));
-    CreateScenario(m_x2LinkDelay);
+    CreateScenario(m_xnLinkDelay);
     if (m_lostRelease)
     {
         // The first gNB receives the UE CONTEXT RELEASE of the handovers out
         // of it: the first and the third.
-        Ptr<NrX2UeContextReleaseDropModel> dropRelease =
-            CreateObject<NrX2UeContextReleaseDropModel>();
+        Ptr<NrXnUeContextReleaseDropModel> dropRelease =
+            CreateObject<NrXnUeContextReleaseDropModel>();
         dropRelease->DropNth(2);
-        InstallX2ErrorModel(0, dropRelease);
+        InstallXnErrorModel(0, dropRelease);
     }
 
     Simulator::Schedule(MilliSeconds(290), &NrHandoverQuickReturnTestCase::CheckConnected, this, 0);
@@ -618,15 +618,15 @@ NrHandoverQuickReturnTestCase::DoRun()
  *
  * @brief A handover request the target does not answer in time (TRELOCprep).
  *
- * The answer of the target is either lost (everything the source receives over X2 is dropped)
- * or late (an X2 link slower than `HandoverPreparationTimeoutDuration`). In both cases the
+ * The answer of the target is either lost (everything the source receives over Xn is dropped)
+ * or late (an Xn link slower than `HandoverPreparationTimeoutDuration`). In both cases the
  * source must cancel the handover after the timeout, fire `HandoverFailurePreparation` once,
  * and keep serving the UE; the answers that arrive late (the ACK, then the preparation failure
  * the target sends when its joining timeout releases the context it prepared) must be ignored.
  * With the lost answer, a second handover requested afterwards must succeed (the context is
  * not stuck in preparation).
  */
-class NrHandoverPreparationTimeoutTestCase : public NrHandoverX2RacesTestCase
+class NrHandoverPreparationTimeoutTestCase : public NrHandoverXnRacesTestCase
 {
   public:
     /**
@@ -649,7 +649,7 @@ class NrHandoverPreparationTimeoutTestCase : public NrHandoverX2RacesTestCase
 
     /**
      * Check that the handover was cancelled and the UE is still served by the source. With a
-     * lost answer, stop dropping the X2 messages and request the handover again.
+     * lost answer, stop dropping the Xn messages and request the handover again.
      */
     void CheckCancelled();
 
@@ -660,12 +660,12 @@ class NrHandoverPreparationTimeoutTestCase : public NrHandoverX2RacesTestCase
     void CheckEnd();
 
     bool m_lateAnswer;             ///< whether the answer of the target is late (true) or lost
-    Ptr<RateErrorModel> m_dropAll; ///< drops all that the source receives over X2
+    Ptr<RateErrorModel> m_dropAll; ///< drops all that the source receives over Xn
 };
 
 NrHandoverPreparationTimeoutTestCase::NrHandoverPreparationTimeoutTestCase(bool useIdealRrc,
                                                                            bool lateAnswer)
-    : NrHandoverX2RacesTestCase(std::string("Handover request with a ") +
+    : NrHandoverXnRacesTestCase(std::string("Handover request with a ") +
                                     (lateAnswer ? "late" : "lost") + " answer",
                                 useIdealRrc),
       m_lateAnswer(lateAnswer)
@@ -740,7 +740,7 @@ NrHandoverPreparationTimeoutTestCase::DoRun()
     m_dropAll->SetUnit(RateErrorModel::ERROR_UNIT_PACKET);
     m_dropAll->SetRate(1.0);
     m_dropAll->Disable();
-    InstallX2ErrorModel(0, m_dropAll);
+    InstallXnErrorModel(0, m_dropAll);
 
     // The UE stays next to the source: the handover is only prepared.
     Simulator::Schedule(MilliSeconds(300), [this]() {
@@ -780,16 +780,16 @@ NrHandoverPreparationTimeoutTestCase::DoRun()
 /**
  * @ingroup nr-test
  *
- * @brief Test suite of X2 handovers racing against other events of the UE.
+ * @brief Test suite of Xn handovers racing against other events of the UE.
  */
-class NrHandoverX2RacesTestSuite : public TestSuite
+class NrHandoverXnRacesTestSuite : public TestSuite
 {
   public:
-    NrHandoverX2RacesTestSuite();
+    NrHandoverXnRacesTestSuite();
 };
 
-NrHandoverX2RacesTestSuite::NrHandoverX2RacesTestSuite()
-    : TestSuite("nr-handover-x2-races", Type::SYSTEM)
+NrHandoverXnRacesTestSuite::NrHandoverXnRacesTestSuite()
+    : TestSuite("nr-handover-xn-races", Type::SYSTEM)
 {
     for (bool useIdealRrc : {true, false})
     {
@@ -808,4 +808,4 @@ NrHandoverX2RacesTestSuite::NrHandoverX2RacesTestSuite()
  * @ingroup nr-test
  * Static variable for test initialization.
  */
-static NrHandoverX2RacesTestSuite g_nrHandoverX2RacesTestSuiteInstance;
+static NrHandoverXnRacesTestSuite g_nrHandoverXnRacesTestSuiteInstance;

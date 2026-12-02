@@ -39,20 +39,20 @@ digraph NrGnbRrcStates {
 
     // ===================== Handover - source gNB =====================
     CONNECTED_NORMALLY -> HANDOVER_PREPARATION [color="blue", fontcolor="blue",
-                          label="PrepareHandover\n(X2 HO REQUEST)"]
+                          label="PrepareHandover\n(Xn HO REQUEST)"]
     HANDOVER_PREPARATION -> HANDOVER_LEAVING   [color="blue", fontcolor="blue",
-                          label="rx X2 HO REQ ACK\n(send HO command,\narm leaving timer 500 ms)"]
+                          label="rx Xn HO REQ ACK\n(send HO command,\narm leaving timer 500 ms)"]
     HANDOVER_PREPARATION -> CONNECTED_NORMALLY [color="blue", fontcolor="blue",
                           label="HO preparation\nfailure (abort)"]
     HANDOVER_LEAVING -> CONTEXT_DESTROYED      [color="red",
                           label="rx UE Context Release\n(HO ok); or leaving\ntimeout (HO cancel)"]
 
     // ===================== Handover - target gNB =====================
-    // HANDOVER_JOINING is entry-only (created when an X2 HO REQUEST is admitted)
+    // HANDOVER_JOINING is entry-only (created when an Xn HO REQUEST is admitted)
     NO_CONTEXT -> HANDOVER_JOINING [color="blue", fontcolor="blue",
-                          label="X2 HO REQUEST admitted\n(arm joining timer 200 ms)"]
+                          label="Xn HO REQUEST admitted\n(arm joining timer 200 ms)"]
     HANDOVER_JOINING -> HANDOVER_PATH_SWITCH [color="blue", fontcolor="blue",
-                          label="rx RRC CONN RECONF COMPLETED\n(debuffer X2-U data,\nsend Path Switch Request)"]
+                          label="rx RRC CONN RECONF COMPLETED\n(debuffer Xn-U data,\nsend Path Switch Request)"]
     HANDOVER_PATH_SWITCH -> CONNECTED_NORMALLY [color="blue", fontcolor="blue",
                           label="Path Switch Ack\n(send UE Context Release\nto source)"]
     HANDOVER_JOINING -> CONTEXT_DESTROYED [color="red",

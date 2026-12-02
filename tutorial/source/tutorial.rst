@@ -60,7 +60,7 @@ Acronyms
 - Downlink Control Indicator (DCI)
 - Evolved Node-B (eNB)
 - Evolved Packet Core (EPC)
-- External Interface -- User Plane (X2-U)
+- External Interface -- User Plane (Xn-U)
 - Finite State Machine (FSM)
 - General Packet Radio Service (GPRS)
 - GPRS Tunneling Protocol -- User data tunneling (GTP-U)
@@ -507,7 +507,7 @@ The ``SendData()`` method can be quickly understood with the following code exce
   // ...
   }
 
-Let's ignore the states related to handover, given that in the NR module the X2-U interface is not implemented, yet.
+Let's ignore the states related to handover, given that in the NR module the Xn-U interface is not implemented, yet.
 
 If the UE is ready to receive the packet from the gNB viewpoint, i.e. it's in ``CONNECTED_NORMALLY``, the
 ``SendPacket()`` method is called to continue with the transmission:
