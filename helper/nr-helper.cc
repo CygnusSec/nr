@@ -26,6 +26,7 @@
 #include "ns3/names.h"
 #include "ns3/nr-ch-access-manager.h"
 #include "ns3/nr-chunk-processor.h"
+#include "ns3/nr-earth-blockage-filter.h"
 #include "ns3/nr-epc-ue-nas.h"
 #include "ns3/nr-fh-control.h"
 #include "ns3/nr-gnb-mac.h"
@@ -111,6 +112,7 @@ NrHelper::~NrHelper()
         m_beamformingHelper->Dispose();
     }
     m_beamformingHelper = nullptr;
+    m_dormantCellsEvent.Cancel();
     for (const auto& [imsi, ueNetDev] : m_ueDevices)
     {
         if (auto rrc = ueNetDev->GetRrc())
@@ -1168,6 +1170,69 @@ NrHelper::AttachToClosestGnb(const NetDeviceContainer& ueDevices,
     {
         AttachToClosestGnb(*i, gnbDevices);
     }
+}
+
+void
+NrHelper::EnableDormantCells(const NetDeviceContainer& gnbDevices,
+                             const NetDeviceContainer& ueDevices,
+                             Time period,
+                             Ptr<NrEarthBlockageFilter> filter)
+{
+    NS_LOG_FUNCTION(this << period);
+    NS_ASSERT_MSG(gnbDevices.GetN() > 0, "gNB container should not be empty");
+    NS_ASSERT_MSG(period.IsStrictlyPositive(), "the period should be positive");
+    if (!filter)
+    {
+        auto channel = GetGnbPhy(gnbDevices.Get(0), 0)->GetSpectrumPhy()->GetSpectrumChannel();
+        for (Ptr<const SpectrumTransmitFilter> p = channel->GetSpectrumTransmitFilter();
+             p && !filter;
+             p = p->GetNext())
+        {
+            filter = ConstCast<NrEarthBlockageFilter>(DynamicCast<const NrEarthBlockageFilter>(p));
+        }
+    }
+    if (!filter)
+    {
+        filter = CreateObject<NrEarthBlockageFilter>();
+    }
+    m_dormantCellsEvent.Cancel();
+    UpdateDormantCells(gnbDevices, ueDevices, period, filter);
+}
+
+void
+NrHelper::UpdateDormantCells(const NetDeviceContainer& gnbDevices,
+                             const NetDeviceContainer& ueDevices,
+                             Time period,
+                             Ptr<NrEarthBlockageFilter> filter)
+{
+    NS_LOG_FUNCTION(this);
+    std::set<uint16_t> servingCells;
+    for (auto ueIt = ueDevices.Begin(); ueIt != ueDevices.End(); ++ueIt)
+    {
+        servingCells.insert((*ueIt)->GetObject<NrUeNetDevice>()->GetRrc()->GetCellId());
+    }
+    for (auto gnbIt = gnbDevices.Begin(); gnbIt != gnbDevices.End(); ++gnbIt)
+    {
+        auto gnbDevice = (*gnbIt)->GetObject<NrGnbNetDevice>();
+        auto gnbMobility = gnbDevice->GetNode()->GetObject<MobilityModel>();
+        bool heard = servingCells.contains(gnbDevice->GetCellId());
+        for (auto ueIt = ueDevices.Begin(); ueIt != ueDevices.End() && !heard; ++ueIt)
+        {
+            heard = !filter->IsBlocked(gnbMobility, (*ueIt)->GetNode()->GetObject<MobilityModel>());
+        }
+        NS_LOG_LOGIC("gNB of cell " << gnbDevice->GetCellId() << (heard ? " awake" : " dormant"));
+        for (uint32_t i = 0; i < gnbDevice->GetCcMapSize(); ++i)
+        {
+            gnbDevice->GetPhy(i)->SetDormant(!heard);
+        }
+    }
+    m_dormantCellsEvent = Simulator::Schedule(period,
+                                              &NrHelper::UpdateDormantCells,
+                                              this,
+                                              gnbDevices,
+                                              ueDevices,
+                                              period,
+                                              filter);
 }
 
 void

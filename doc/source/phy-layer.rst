@@ -1258,11 +1258,20 @@ spectrum and propagation loss models are then only called for the links within e
 removes the interference between NR and the other technologies, so it must not be used when evaluating
 coexistence scenarios.
 
+A fourth spectrum filter, called ``NrEarthBlockageFilter``, is meant for non-terrestrial networks. It discards
+the signals of the links blocked by the Earth, taken as a sphere: those whose line of sight passes through it,
+and those to a non-terrestrial node (above the ``NonTerrestrialAltitude``, 8 km by default) seen below the
+``MinElevation`` angle (10 degrees by default). It needs Earth-centred positions, such as the ones of
+``GeocentricConstantPositionMobilityModel``. With many satellites, most of them are below the horizon of every UE:
+``NrHelper::EnableDormantCells()`` checks periodically, with the same filter, which gNBs no UE can hear and
+keeps their PHYs dormant (``NrGnbPhy::SetDormant()``), so that they neither schedule nor transmit. Both are
+verified by the ``nr-earth-blockage`` test suite.
+
 The filters installed on the spectrum channels created by ``NrChannelHelper`` are selected by its attribute
 ``AddFilters``, a bitmask of ``NrChannelHelper::Filter`` values. By default, only ``NrCsiRsFilter`` is
-installed (``NrChannelHelper::CSIRS``). Other filters (``NrChannelHelper::SIDELINK`` for ``NrSidelinkFilter``
-and ``NrChannelHelper::COEXISTENCE`` for ``NrCoexistenceFilter``) are installed by setting the attribute before
-the spectrum channels are created. For example, ``NrCsiRsFilter`` and ``NrSidelinkFilter`` are installed as follows:
+installed (``NrChannelHelper::CSIRS``). Other filters (``NrChannelHelper::SIDELINK`` for ``NrSidelinkFilter``,
+``NrChannelHelper::COEXISTENCE`` for ``NrCoexistenceFilter`` and ``NrChannelHelper::EARTH_BLOCKAGE`` for
+``NrEarthBlockageFilter``) are installed by setting the attribute before the spectrum channels are created. For example, ``NrCsiRsFilter`` and ``NrSidelinkFilter`` are installed as follows:
 
 .. sourcecode:: cpp
 

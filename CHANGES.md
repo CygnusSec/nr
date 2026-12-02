@@ -65,6 +65,7 @@ us a note on ns-developers mailing list.
 - Add NrSqliteStatsTable, a base class for helpers that store trace rows in an SQLite table. It handles table creation, removal of rows with the same seed and run, row caching and batched insertion.
 - Add ``NrUePhy::AssignStreams()``, which forwards to a new protected virtual ``NrUePhy::DoAssignStreams()``, and call it from ``NrHelper::AssignStreams()``, so that UE PHY subclasses can assign streams to their random variables. The base implementation assigns no streams.
 - Add ``NrGnbPhy::SetDormant()`` and ``NrGnbPhy::IsDormant()``. A dormant gNB PHY keeps counting slots, but neither transmits nor asks the MAC to schedule them. It is meant for cells no UE can hear (e.g., a satellite below the horizon of every UE) and must not serve any UE while dormant.
+- Add ``NrEarthBlockageFilter``, a spectrum transmit filter that discards the signals of the links blocked by the Earth (line of sight through the Earth, or a non-terrestrial node below the ``MinElevation`` angle), installed with the new ``NrChannelHelper::EARTH_BLOCKAGE`` value of the ``AddFilters`` attribute, and ``NrHelper::EnableDormantCells()``, which periodically puts to sleep the gNBs whose link to every UE is blocked and wakes up the others.
 
 ### Changed Behavior
 

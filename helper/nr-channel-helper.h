@@ -64,9 +64,10 @@ class NR_EXPORT NrChannelHelper : public Object
      */
     enum Filter : uint8_t
     {
-        CSIRS = 0x01,       //!< Install NrCsiRsFilter; see nr-csi-rs-filter.h
-        SIDELINK = 0x02,    //!< Install NrSidelinkFilter; see nr-sidelink-filter.h
-        COEXISTENCE = 0x04, //!< Install NrCoexistenceFilter; see nr-coexistence-filter.h
+        CSIRS = 0x01,          //!< Install NrCsiRsFilter; see nr-csi-rs-filter.h
+        SIDELINK = 0x02,       //!< Install NrSidelinkFilter; see nr-sidelink-filter.h
+        COEXISTENCE = 0x04,    //!< Install NrCoexistenceFilter; see nr-coexistence-filter.h
+        EARTH_BLOCKAGE = 0x08, //!< Install NrEarthBlockageFilter; see nr-earth-blockage-filter.h
     };
 
     /**

@@ -23,6 +23,14 @@ New user-visible features
 - A gNB PHY can be put to sleep with ``NrGnbPhy::SetDormant()``, which saves the
   cost of simulating a cell no UE can hear, such as a satellite below the
   horizon of every UE. Covered by the new ``nr-gnb-phy-dormant`` test suite.
+- Added ``NrEarthBlockageFilter``, a spectrum transmit filter for
+  non-terrestrial networks that discards the signals of the links blocked by the
+  Earth: those whose line of sight passes through it and those to a satellite
+  below a minimum elevation angle. It is enabled through
+  ``NrChannelHelper::AddFilters`` with ``NrChannelHelper::EARTH_BLOCKAGE`` and
+  needs Earth-centred positions. ``NrHelper::EnableDormantCells()`` uses it to
+  keep dormant the gNBs that no UE can hear. Covered by the new
+  ``nr-earth-blockage`` test suite.
 
 Release NR-v5.3
 ---------------
