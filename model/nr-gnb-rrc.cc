@@ -356,13 +356,25 @@ NrUeManager::~NrUeManager()
 }
 
 void
+NrUeManager::EraseX2uTeid(uint32_t gtpTeid)
+{
+    // Only an entry of this context: another context of the same UE may
+    // have taken it over since (see SetupDataRadioBearer()).
+    auto it = m_rrc->m_x2uTeidInfoMap.find(gtpTeid);
+    if (it != m_rrc->m_x2uTeidInfoMap.end() && it->second.rnti == m_rnti)
+    {
+        m_rrc->m_x2uTeidInfoMap.erase(it);
+    }
+}
+
+void
 NrUeManager::DoDispose()
 {
     delete m_drbPdcpSapUser;
     // delete eventual X2-U TEIDs
     for (auto it = m_drbMap.begin(); it != m_drbMap.end(); ++it)
     {
-        m_rrc->m_x2uTeidInfoMap.erase(it->second->m_gtpTeid);
+        EraseX2uTeid(it->second->m_gtpTeid);
     }
 }
 
@@ -469,9 +481,10 @@ NrUeManager::SetupDataRadioBearer(NrQosFlow flow,
         NrGnbRrc::X2uTeidInfo x2uTeidInfo;
         x2uTeidInfo.rnti = m_rnti;
         x2uTeidInfo.drbid = drbid;
-        auto ret = m_rrc->m_x2uTeidInfoMap.insert(
-            std::pair<uint32_t, NrGnbRrc::X2uTeidInfo>(gtpTeid, x2uTeidInfo));
-        NS_ASSERT_MSG(ret.second == true, "overwriting a pre-existing entry in m_x2uTeidInfoMap");
+        // A UE handed back to this cell before its previous context here is
+        // released (e.g. a quick return) keeps the TEID of its bearer: the
+        // joining context takes the entry over (see EraseX2uTeid()).
+        m_rrc->m_x2uTeidInfoMap[gtpTeid] = x2uTeidInfo;
     }
 
     TypeId rlcTypeId = m_rrc->GetRlcType(flow);
@@ -602,7 +615,7 @@ NrUeManager::ReleaseDataRadioBearer(uint8_t drbid)
                   "request to remove radio bearer with unknown drbid " << drbid);
 
     // first delete eventual X2-U TEIDs
-    m_rrc->m_x2uTeidInfoMap.erase(it->second->m_gtpTeid);
+    EraseX2uTeid(it->second->m_gtpTeid);
 
     m_drbMap.erase(it);
     std::vector<uint8_t> ccToRelease =

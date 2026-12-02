@@ -15,6 +15,17 @@ http://www.nsnam.org including tutorials: https://www.nsnam.org/documentation/
 Consult the file CHANGES.md for more detailed information about changed
 API and behavior across releases.
 
+Release NR-v5.4 (under development)
+-----------------------------------
+
+Bugs fixed
+----------
+- Fixed the simulation aborting with "overwriting a pre-existing entry in
+  m_x2uTeidInfoMap" when a UE was handed back to a gNB that had not yet released
+  the context the UE left there (e.g., a lost X2 UE CONTEXT RELEASE). The
+  joining context takes over the X2-U TEID mapping of its bearers. Covered by
+  the new ``nr-handover-x2-races`` test suite.
+
 Release NR-v5.3
 ---------------
 

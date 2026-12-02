@@ -497,6 +497,13 @@ class NR_EXPORT NrUeManager : public Object
 
   private:
     /**
+     * Remove the X2-U TEID mapping of a bearer, if it is still this context's.
+     *
+     * @param gtpTeid The GTP-U TEID of the bearer.
+     */
+    void EraseX2uTeid(uint32_t gtpTeid);
+
+    /**
      * Add a new NrDataRadioBearerInfo structure to the NrUeManager
      *
      * @param radioBearerInfo
