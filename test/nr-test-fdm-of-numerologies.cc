@@ -87,7 +87,7 @@ NrTestFdmOfNumerologiesCase1::DoRun()
     Config::SetDefault("ns3::NrRlcUm::MaxTxBufferSize", UintegerValue(999999999));
 
     RngSeedManager::SetSeed(1);
-    RngSeedManager::SetRun(2);
+    RngSeedManager::SetRun(1);
 
     // create base stations and mobile terminals
     NodeContainer gNbNodes;
@@ -213,6 +213,14 @@ NrTestFdmOfNumerologiesCase1::DoRun()
     Ipv4InterfaceContainer ueIpIface;
     ueIpIface = nrEpcHelper->AssignUeIpv4Address(NetDeviceContainer(ueNetDev));
 
+    // The attachment runs the ideal beamforming, which generates the channel,
+    // so the streams have to be assigned before it
+    nrHelper->AssignStreams({.assignEpc = true,
+                             .remoteHostNodes = remoteHostContainer,
+                             .ueNodes = ueNodes,
+                             .gnbDevs = gnbNetDev,
+                             .ueDevs = ueNetDev});
+
     // attach UEs to the closest gNB
     nrHelper->AttachToClosestGnb(ueNetDev, gnbNetDev);
 
@@ -317,12 +325,6 @@ NrTestFdmOfNumerologiesCase1::DoRun()
     }
 
     // nrHelper->EnableTraces();
-
-    nrHelper->AssignStreams({.assignEpc = true,
-                             .remoteHostNodes = remoteHostContainer,
-                             .ueNodes = ueNodes,
-                             .gnbDevs = gnbNetDev,
-                             .ueDevs = ueNetDev});
 
     Simulator::Stop(Seconds(simTime));
     Simulator::Run();

@@ -153,6 +153,10 @@ weekly-jobs:
     - cmake --version
     - ccache -z
     - ./ns3 build
+    # Make sure that the stream shifter is the one handing out the stream indices
+    - if [ "$RANDOM_STREAM_RESILIENCE" == "true" ]; then
+        NR_RANDOM_STREAM_SHIFT_VERBOSE=1 ./ns3 run --no-build "test-runner --suite=nr-phy-patterns" 2>&1 | grep "random-stream-shifter";
+      fi
     - if [ "$MODE" != "debug" ] && [ "$REGRESSION_TEST" != "true" ] && [ "`./utils/ccache-miss-rate.py`" != "0" ]; then
         ./test.py --no-build --verbose-failed -f TAKES_FOREVER;
       fi
@@ -230,6 +234,21 @@ per-commit-gcc-release-no-lte:
     MODE: release
     COMPILER: g++
     EXTRAS: --disable-module=lte
+
+# Checks that the nr tests and examples do not depend on random variables
+# without an assigned stream. An object linked into the ns-3 core library (see
+# tools/random-stream-resilience/random-stream-shifter.cc) shifts every
+# automatically assigned stream, as a new random variable created by any model
+# would do, while assigned streams stay in place. A test or example that fails
+# here and passes in the other jobs uses a random variable whose stream must be
+# assigned. Only nr and the modules it depends on are built (lte is not one).
+per-commit-random-stream-resilience:
+  extends: .base-per-commit-compile
+  variables:
+    MODE: release
+    COMPILER: g++
+    EXTRAS: --enable-modules=nr -- -DNR_RANDOM_STREAM_RESILIENCE=ON
+    RANDOM_STREAM_RESILIENCE: "true"
 
 per-commit-gcc-release-sanitizers:
   extends: .base-per-commit-compile
