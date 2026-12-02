@@ -218,16 +218,18 @@ NrMacSchedulerTdma::AssignRBGTDMA(uint32_t symAvail,
         }
     }
 
-    // Reap allocations too small to produce a valid TB (CreateDlDci/CreateUlDci
-    // discard DCIs below the minimum TBS) and redistribute their symbols to
-    // other below-minimum UEs, one symbol at a time, so that at least some of
-    // them cross the minimum. Without this, when the active UEs outnumber the
-    // available symbols and all of them are at a low MCS, every allocation is
-    // discarded and the cell starves indefinitely.
-    const uint32_t minTbs = type == "DL" ? 10 : 12;
+    // Reap allocations too small to be useful (CreateDlDci/CreateUlDci discard
+    // DCIs below the minimum TBS, and a DL TB that cannot hold the pending
+    // SRB0 data carries nothing) and redistribute their symbols to other
+    // starved UEs, one symbol at a time, so that at least some of them cross
+    // their minimum. Without this, when the active UEs outnumber the available
+    // symbols, every allocation can be useless and the cell starves
+    // indefinitely.
+    const bool isDl = type == "DL";
     GetFirst GetUe;
     auto isStarved = [&](const UePtrAndBufferReq& ue) {
-        return !GetRBGFn(GetUe(ue)).empty() && GetTBSFn(GetUe(ue)) < minTbs;
+        return !GetRBGFn(GetUe(ue)).empty() &&
+               GetTBSFn(GetUe(ue)) < GetMinUsefulTbs(GetUe(ue), isDl);
     };
     while (true)
     {
@@ -281,7 +283,7 @@ NrMacSchedulerTdma::AssignRBGTDMA(uint32_t symAvail,
                                      << GetUe(receiver)->m_rnti);
             SuccessfulAssignmentFn(receiver, FTResources(numOfAssignableRbgs, 1), assigned);
             SuccessfulAssignmentFn(donor, FTResources(numOfAssignableRbgs, 1), assigned);
-            receiverUnstarved = GetTBSFn(GetUe(receiver)) >= minTbs;
+            receiverUnstarved = !isStarved(receiver);
         }
         if (!receiverUnstarved)
         {

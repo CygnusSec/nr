@@ -165,6 +165,12 @@ class NR_EXPORT NrPhy : public Object
     Time GetSlotPeriod() const;
 
     /**
+     * @brief Get the TDD pattern
+     * @return the TDD pattern
+     */
+    const std::vector<LteNrTddSlotType>& GetTddPattern() const;
+
+    /**
      * @brief Get SymbolPeriod
      * @return the symbol period; the value changes every time the user changes
      * the numerology

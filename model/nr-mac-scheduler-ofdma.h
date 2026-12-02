@@ -218,12 +218,11 @@ class NR_EXPORT NrMacSchedulerOfdma : public NrMacSchedulerTdma
                                                 std::vector<bool>& availableRbgs,
                                                 const bool isDl = true);
     /**
-     * @brief Reap the resources of the UE with the smallest TBS, in case that TBS is
-     * below the minimum required to create a DCI (10 bytes in DL, 12 bytes in UL, as
-     * enforced by CreateDlDci and CreateUlDci), returning them to remainingRbgSet so
-     * that they can be redistributed to the other UEs of the same beam. Without this,
-     * when the active UEs outnumber the schedulable resources and all of them are at
-     * a low MCS, every allocation is discarded at DCI creation and the cell starves.
+     * @brief Reap the resources of the UE with the smallest TBS among those whose TBS is
+     * below their minimum useful TBS (see NrMacSchedulerNs3::GetMinUsefulTbs), returning
+     * them to remainingRbgSet so that they can be redistributed to the other UEs of the
+     * same beam. Without this, when the active UEs outnumber the schedulable resources,
+     * every allocation can be useless and the cell starves.
      * @param ueVector Reference to the vector of UEs of the beam being scheduled
      * @param remainingRbgSet Reference to set of available RBGs to be scheduled
      * @param beamSym Number of symbols per beam to be scheduled

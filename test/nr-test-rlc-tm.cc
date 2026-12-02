@@ -10,7 +10,8 @@
  * entity, which previously had no test coverage at all despite carrying SRB0/CCCH on both
  * the gNB and the UE. The cases verify that SDUs are queued and transmitted unmodified
  * (no RLC header); that a transmission opportunity smaller than the head-of-line SDU or
- * granted with an empty buffer produces no PDU; that an SDU overflowing MaxTxBufferSize
+ * granted with an empty buffer produces no PDU, and that a too-small opportunity reports
+ * the buffer status again; that an SDU overflowing MaxTxBufferSize
  * is dropped and fires the TxDrop trace; and that received PDUs are delivered to the
  * upper layer unmodified.
  */
@@ -118,6 +119,22 @@ NrRlcTmTestCase::DoRun()
     NS_TEST_ASSERT_MSG_EQ(unlimitedRlc->m_txBuffer.size(),
                           3,
                           "MaxTxBufferSize = 0 must mean an unlimited Tx buffer");
+
+    // A too-small opportunity reports the buffer status again: the MAC scheduler
+    // accounted the granted bytes as sent, and would otherwise never schedule the
+    // SDU that is still queued.
+    Ptr<NrRlcTm> reportingRlc = CreateObject<NrRlcTm>();
+    NrRlcTestCaptureMac captureMac;
+    reportingRlc->SetNrMacSapProvider(&captureMac);
+    reportingRlc->DoTransmitPdcpPdu(Create<Packet>(15));
+    captureMac.m_bsrs.clear();
+    GrantTxOpportunities(reportingRlc, 11, 1);
+    NS_TEST_ASSERT_MSG_EQ(captureMac.m_bsrs.size(),
+                          1,
+                          "a too-small opportunity must trigger a buffer status report");
+    NS_TEST_ASSERT_MSG_EQ(captureMac.m_bsrs.back().txQueueSize,
+                          15,
+                          "the buffer status report must include the SDU still queued");
 
     Simulator::Destroy();
 }

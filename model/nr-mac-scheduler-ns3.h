@@ -634,6 +634,21 @@ class NR_EXPORT NrMacSchedulerNs3 : public NrMacScheduler
     virtual uint8_t GetTpc() const = 0;
 
     /**
+     * @brief Get the smallest TBS that makes an allocation to a UE useful
+     *
+     * This is the minimum TBS for which a DCI is created (10 bytes in DL, 12
+     * bytes in UL, as enforced by CreateDlDci and CreateUlDci). In DL, if the
+     * UE has SRB0 data pending, it is raised to fit the whole SRB0 data: SRB0
+     * uses RLC TM, which cannot segment, so a smaller TB carries nothing.
+     * The schedulers use it to concentrate resources on starved UEs.
+     *
+     * @param ue the UE
+     * @param isDl true for DL, false for UL
+     * @return the smallest useful TBS in bytes
+     */
+    static uint32_t GetMinUsefulTbs(const UePtr& ue, bool isDl);
+
+    /**
      * @brief Giving the input, append to slotAlloc the allocations for the DL HARQ retransmissions
      * @param startingPoint starting point of the first retransmission.
      * It should be set to the next available starting point
@@ -953,6 +968,16 @@ class NR_EXPORT NrMacSchedulerNs3 : public NrMacScheduler
     std::pair<uint8_t, uint16_t> FitMsg3Grant(uint16_t estimatedSizeBits,
                                               uint8_t symAvail,
                                               uint16_t usableRbgs) const;
+    /**
+     * @brief Get the largest UL data budget of any slot that can carry Msg3
+     *
+     * Msg3 is scheduled only in F and UL slots. A UL slot loses the UL CTRL
+     * symbols, an F slot loses the DL and UL CTRL symbols; SRS symbols are not
+     * counted. If the TDD pattern is not known, a UL slot is assumed.
+     *
+     * @return The number of UL data symbols of the best F or UL slot of the TDD pattern
+     */
+    uint8_t GetMaxMsg3Symbols() const;
     void DoScheduleUlSr(PointInFTPlane* spoint, const std::list<uint16_t>& rntiList) const;
     uint8_t DoScheduleDl(const std::vector<DlHarqInfo>& dlHarqFeedback,
                          const ActiveHarqMap& activeDlHarq,
@@ -1172,7 +1197,16 @@ class NR_EXPORT NrMacSchedulerNs3 : public NrMacScheduler
 
     std::list<uint16_t> m_srList; //!< List of RNTI of UEs that asked for a SR
 
-    std::vector<struct nr::RachListElement_s> m_rachList; //!< rach list
+    /**
+     * @brief A RACH request waiting for its Msg3 grant
+     */
+    struct RachRequest
+    {
+        nr::RachListElement_s m_rach; //!< RNTI and estimated Msg3 size
+        Time m_rxTime;                //!< Time the scheduler received the request
+    };
+
+    std::vector<RachRequest> m_rachList; //!< RACH requests waiting for a Msg3 grant
 
     /**
      * @brief Bookkeeping for an in-flight msg3 (RRC Connection Request) awaiting

@@ -230,8 +230,6 @@ NrMacSchedulerOfdma::ReapStarvedUeResources(std::vector<UePtrAndBufferReq>& ueVe
                                             std::vector<bool>& availableRbgs,
                                             const bool isDl) const
 {
-    // The minimum TBS to create a DCI, as enforced by CreateDlDci and CreateUlDci
-    const uint32_t minTbs = isDl ? 10 : 12;
     auto tbsOf = [isDl](const UePtrAndBufferReq& u) {
         return isDl ? u.first->m_dlTbSize : u.first->m_ulTbSize;
     };
@@ -244,18 +242,18 @@ NrMacSchedulerOfdma::ReapStarvedUeResources(std::vector<UePtrAndBufferReq>& ueVe
         return tbsOf(a) > tbsOf(b);
     });
 
-    // The reap candidate is the smallest-TBS UE that holds an allocation:
-    // the last UE with a non-empty allocation in the sorted vector.
+    // The reap candidate is the smallest-TBS UE that holds an allocation below
+    // its minimum useful TBS: the last such UE in the sorted vector.
     // UEs without any allocation have nothing to reap and are skipped.
     auto starvedIt = ueVector.end();
     for (auto it = ueVector.begin(); it != ueVector.end(); ++it)
     {
-        if (!rbgsOf(*it).empty())
+        if (!rbgsOf(*it).empty() && tbsOf(*it) < GetMinUsefulTbs(it->first, isDl))
         {
             starvedIt = it;
         }
     }
-    if (starvedIt == ueVector.end() || tbsOf(*starvedIt) >= minTbs)
+    if (starvedIt == ueVector.end())
     {
         return false;
     }
