@@ -321,6 +321,30 @@ class NR_EXPORT NrUeRrc : public Object
     uint16_t GetPreviousCellId() const;
 
     /**
+     * @return the physical cell identities of the candidate cells stored in
+     * VarConditionalReconfig (TS 38.331 clause 7.4), in the order of their condReconfigId
+     */
+    std::vector<uint16_t> GetCondReconfigCandidateCells() const;
+
+    /**
+     * @return true if the UE is configured with attemptCondReconfig (TS 38.331 clause 5.3.7.3)
+     */
+    bool IsAttemptCondReconfigConfigured() const;
+
+    /**
+     * @return the DRBs for which the last handover command carried daps-Config (TS 38.331
+     * clause 6.3.2). The UE does not keep the source connection for them yet: they are handed
+     * over as the other DRBs.
+     */
+    std::set<uint8_t> GetDapsConfiguredDrbs() const;
+
+    /**
+     * @return the LTM candidate configurations that the UE stores (TS 38.331 clause 5.3.5.18):
+     * for each ltm-CandidateId, the physical cell identity of the candidate cell
+     */
+    std::map<uint8_t, uint16_t> GetLtmCandidateCells() const;
+
+    /**
      *
      *
      * @param val true if RLC SM is to be used, false if RLC UM/AM are to be used
@@ -806,6 +830,37 @@ class NR_EXPORT NrUeRrc : public Object
      * \sa NrRrcSap::MeasConfig, NrUeRrc::m_varMeasReportList
      */
     void ApplyMeasConfig(NrRrcSap::MeasConfig mc);
+
+    /**
+     * Perform the actions upon reception of the ConditionalReconfiguration IE (TS 38.331
+     * clauses 5.3.5.13.1 to 5.3.5.13.3): removal, addition and modification of the entries of
+     * VarConditionalReconfig. The execution conditions of the stored entries are not evaluated
+     * yet (clause 5.3.5.13.4), so the UE does not execute a conditional reconfiguration.
+     *
+     * @param cr the ConditionalReconfiguration IE
+     */
+    void ApplyConditionalReconfiguration(const NrRrcSap::ConditionalReconfiguration& cr);
+
+    /**
+     * Remove every entry of VarConditionalReconfig.
+     */
+    void ClearVarConditionalReconfig();
+
+    /**
+     * Perform the actions upon reception of ltm-Config set to setup (TS 38.331 clauses
+     * 5.3.5.18.1 to 5.3.5.18.3): release, addition and modification of the stored LTM
+     * candidate configurations. A candidate configuration is stored, not applied: the UE does
+     * not perform an LTM cell switch yet.
+     *
+     * @param ltmConfig the LTM-Config IE
+     */
+    void ApplyLtmConfig(const NrRrcSap::LtmConfig& ltmConfig);
+
+    /**
+     * Release ltm-Config: every stored LTM candidate configuration (TS 38.331 clause
+     * 5.3.5.18.7).
+     */
+    void ReleaseLtmConfig();
 
     /**
      * @brief Keep the given measurement result as the latest measurement figures,
@@ -1328,6 +1383,32 @@ class NR_EXPORT NrUeRrc : public Object
      * NrUeRrc::SendMeasurementReport).
      */
     std::map<uint16_t, MeasValues> m_storedMeasValues;
+
+    /// An entry of VarConditionalReconfig (TS 38.331 clause 7.4)
+    struct CondReconfigEntry
+    {
+        std::vector<uint8_t> condExecutionCond; ///< the one or two MeasId of condExecutionCond
+        /// the stored condRRCReconfig
+        std::shared_ptr<const NrRrcSap::RrcConnectionReconfiguration> condRrcReconfig;
+    };
+
+    /// VarConditionalReconfig: the stored conditional reconfigurations, by condReconfigId
+    std::map<uint8_t, CondReconfigEntry> m_varConditionalReconfig;
+    bool m_attemptCondReconfig{false};      ///< attemptCondReconfig is configured
+    std::set<uint8_t> m_dapsConfiguredDrbs; ///< DRBs with daps-Config in the last handover command
+
+    /// A stored LTM candidate configuration (TS 38.331 clause 5.3.5.18.3)
+    struct LtmCandidateEntry
+    {
+        uint16_t pci{0}; ///< ltm-CandidatePCI
+        /// ltm-CandidateConfig
+        std::shared_ptr<const NrRrcSap::RrcConnectionReconfiguration> config;
+        bool haveNoResetId{false}; ///< ltm-NoResetID is present
+        uint8_t noResetId{1};      ///< ltm-NoResetID
+    };
+
+    /// The stored LTM candidate configurations, by ltm-CandidateId
+    std::map<uint8_t, LtmCandidateEntry> m_ltmCandidates;
 
     /**
      * @brief Cell<->carrier bookkeeping: maps a discovered cell ID to the

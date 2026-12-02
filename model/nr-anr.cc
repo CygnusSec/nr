@@ -74,7 +74,7 @@ NrAnr::AddNeighbourRelation(uint16_t cellId)
     NeighbourRelation_t neighbourRelation;
     neighbourRelation.noRemove = true;
     neighbourRelation.noHo = true;
-    neighbourRelation.noX2 = false;
+    neighbourRelation.noXn = false;
     neighbourRelation.detectedAsNeighbour = false;
     m_neighbourRelationTable[cellId] = neighbourRelation;
 }
@@ -159,7 +159,7 @@ NrAnr::DoReportUeMeas(NrRrcSap::MeasResults measResults)
                     // Update neighbour relation entry
                     NS_LOG_LOGIC(this << " updating NRT of cell " << m_servingCellId
                                       << " with entry of cell " << it->physCellId);
-                    if (!itNrt->second.noX2)
+                    if (!itNrt->second.noXn)
                     {
                         NS_LOG_LOGIC(this << " enabling handover"
                                           << " from cell " << m_servingCellId << " to cell "
@@ -177,7 +177,7 @@ NrAnr::DoReportUeMeas(NrRrcSap::MeasResults measResults)
                     NeighbourRelation_t neighbourRelation;
                     neighbourRelation.noRemove = false;
                     neighbourRelation.noHo = true;
-                    neighbourRelation.noX2 = true;
+                    neighbourRelation.noXn = true;
                     neighbourRelation.detectedAsNeighbour = true;
                     m_neighbourRelationTable[it->physCellId] = neighbourRelation;
                 }
@@ -219,10 +219,10 @@ NrAnr::DoGetNoHo(uint16_t cellId) const
 }
 
 bool
-NrAnr::DoGetNoX2(uint16_t cellId) const
+NrAnr::DoGetNoXn(uint16_t cellId) const
 {
     NS_LOG_FUNCTION(this << m_servingCellId << cellId);
-    return Find(cellId)->noX2;
+    return Find(cellId)->noXn;
 }
 
 const NrAnr::NeighbourRelation_t*

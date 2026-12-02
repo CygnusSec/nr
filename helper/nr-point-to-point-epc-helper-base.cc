@@ -79,7 +79,7 @@ NrPointToPointEpcHelperBase::GetTypeId()
                           MakeStringAccessor(&NrPointToPointEpcHelperBase::m_s1uLinkPcapPrefix),
                           MakeStringChecker())
             .AddAttribute("S1uLinkEnablePcap",
-                          "Enable Pcap for X2 link",
+                          "Enable Pcap for Xn link",
                           BooleanValue(false),
                           MakeBooleanAccessor(&NrPointToPointEpcHelperBase::m_s1uLinkEnablePcap),
                           MakeBooleanChecker());

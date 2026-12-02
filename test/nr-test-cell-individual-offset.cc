@@ -276,7 +276,7 @@ NrCellIndividualOffsetTestCase::DoRun()
         ipv4RoutingHelper.GetStaticRouting(ueNodes.Get(0)->GetObject<Ipv4>());
     ueStaticRouting->SetDefaultRoute(nrEpcHelper->GetUeDefaultGatewayAddress(), 1);
 
-    nrHelper->AddX2Interface(gnbNodes);
+    nrHelper->AddXnInterface(gnbNodes);
 
     // Connect to the HandoverStart trace on all gNBs.
     Config::Connect("/NodeList/*/DeviceList/*/NrGnbRrc/HandoverStart",

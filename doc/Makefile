@@ -56,7 +56,7 @@ IMAGES_SEQDIAG = \
 	$(FIGURES)/rach/mac-random-access-noncontention.seqdiag \
 	$(FIGURES)/rrc/rrc-connection-establishment.seqdiag \
 	$(FIGURES)/rrc/rrc-connection-reconfiguration.seqdiag \
-	$(FIGURES)/rrc/x2-handover.seqdiag \
+	$(FIGURES)/rrc/xn-handover.seqdiag \
 	$(FIGURES)/pdcp/pdcp_handover.seqdiag \
 	$(FIGURES)/rrc/bwp-same-cell-switch.seqdiag \
 	$(FIGURES)/epc/attach.seqdiag \
@@ -65,7 +65,7 @@ IMAGES_SEQDIAG = \
 	$(FIGURES)/epc/s1ap.seqdiag \
 	$(FIGURES)/epc/s11.seqdiag \
 	$(FIGURES)/epc/s5.seqdiag \
-	$(FIGURES)/epc/x2ap.seqdiag \
+	$(FIGURES)/epc/xnap.seqdiag \
 	$(FIGURES)/epc/interfaces-overview.seqdiag \
 	$(FIGURES)/nas/qos-flow-activation.seqdiag \
 

@@ -82,8 +82,8 @@ Handover: sequence-number continuity
 ====================================
 During handover, PDCP sequence-number continuity is preserved **only for AM data radio bearers and
 only on the network side**: the source gNB reads each AM bearer's PDCP status (``GetStatus()``) and
-sends it over X2 (SN STATUS TRANSFER), and the target gNB restores it with ``SetStatus()``. In-flight
-downlink data is forwarded over X2-U while the source is in ``HANDOVER_LEAVING`` and buffered at the
+sends it over Xn (SN STATUS TRANSFER), and the target gNB restores it with ``SetStatus()``. In-flight
+downlink data is forwarded over Xn-U while the source is in ``HANDOVER_LEAVING`` and buffered at the
 target while it is in ``HANDOVER_JOINING``; a forwarded packet whose tunnel is gone is dropped and
 traced. The UE side simply recreates its PDCP entities, resetting their sequence numbers to zero.
 UM bearers receive no SN transfer. Figure :ref:`fig-pdcpHandover` summarizes this.
@@ -93,4 +93,4 @@ UM bearers receive no SN transfer. Figure :ref:`fig-pdcpHandover` summarizes thi
 .. figure:: figures/pdcp/pdcp_handover.*
    :align: center
 
-   PDCP re-establishment and X2-U data forwarding during handover.
+   PDCP re-establishment and Xn-U data forwarding during handover.

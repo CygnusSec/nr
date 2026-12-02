@@ -11,6 +11,8 @@
 
 #include "ns3/nr-export.h"
 
+#include <vector>
+
 namespace ns3
 {
 
@@ -102,6 +104,35 @@ class NR_EXPORT NrHandoverManagementSapUser
      */
     virtual bool IsHandoverRestricted(uint16_t rnti, uint16_t targetCellId) = 0;
 
+    /**
+     * @brief Instruct the gNB RRC entity to prepare a conditional handover (TS 38.300 clause
+     *        9.2.3.4) of a UE towards a candidate cell.
+     * @param rnti Radio Network Temporary Identity, an integer identifying the UE
+     * @param candidateCellId the cell ID of the candidate target cell
+     * @param condMeasIds the execution condition: for each of its one or two conditional
+     *        events, the measurement identities that AddUeMeasReportConfigForHandover returned
+     *        for the report configuration (with condTriggerConfig set) of the event
+     * @param attemptCondReconfig whether the UE is configured with attemptCondReconfig (TS
+     *        38.331 clause 5.3.7.3)
+     * @param maxCandidates the largest number of candidate cells of the UE: the request is
+     *        ignored if the UE already has that many
+     *
+     * The gNB RRC entity requests the candidate cell to prepare the handover (HANDOVER REQUEST
+     * with the Conditional Handover Information Request IE, TS 38.423 clause 8.2.1) and, once
+     * acknowledged, configures the UE with the conditional reconfiguration (TS 38.331 clause
+     * 5.3.5.13). The UE evaluates the execution condition and executes the handover by itself.
+     *
+     * The default implementation ignores the request, for SAP users without conditional
+     * handover support.
+     */
+    virtual void TriggerConditionalHandover(uint16_t rnti,
+                                            uint16_t candidateCellId,
+                                            std::vector<std::vector<uint8_t>> condMeasIds,
+                                            bool attemptCondReconfig,
+                                            uint8_t maxCandidates)
+    {
+    }
+
 }; // end of class NrHandoverManagementSapUser
 
 /**
@@ -169,6 +200,11 @@ class MemberNrHandoverManagementSapUser : public NrHandoverManagementSapUser
         NrRrcSap::ReportConfigEutra reportConfig) override;
     void TriggerHandover(uint16_t rnti, uint16_t targetCellId) override;
     bool IsHandoverRestricted(uint16_t rnti, uint16_t targetCellId) override;
+    void TriggerConditionalHandover(uint16_t rnti,
+                                    uint16_t candidateCellId,
+                                    std::vector<std::vector<uint8_t>> condMeasIds,
+                                    bool attemptCondReconfig,
+                                    uint8_t maxCandidates) override;
 
   private:
     C* m_owner; ///< the owner class
@@ -201,6 +237,22 @@ bool
 MemberNrHandoverManagementSapUser<C>::IsHandoverRestricted(uint16_t rnti, uint16_t targetCellId)
 {
     return m_owner->DoIsHandoverRestricted(rnti, targetCellId);
+}
+
+template <class C>
+void
+MemberNrHandoverManagementSapUser<C>::TriggerConditionalHandover(
+    uint16_t rnti,
+    uint16_t candidateCellId,
+    std::vector<std::vector<uint8_t>> condMeasIds,
+    bool attemptCondReconfig,
+    uint8_t maxCandidates)
+{
+    m_owner->DoTriggerConditionalHandover(rnti,
+                                          candidateCellId,
+                                          condMeasIds,
+                                          attemptCondReconfig,
+                                          maxCandidates);
 }
 
 } // end of namespace ns3

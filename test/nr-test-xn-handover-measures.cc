@@ -7,9 +7,9 @@
 
 /**
  * @ingroup test
- * @file nr-test-x2-handover-measures.cc
+ * @file nr-test-xn-handover-measures.cc
  *
- * @brief Test suite `nr-x2-handover-measures`: measurement-driven X2 handovers along a row of
+ * @brief Test suite `nr-xn-handover-measures`: measurement-driven Xn handovers along a row of
  * gNBs. Each case deploys two to four gNBs on a line and one UE crossing them at 150 m/s with
  * dedicated UDP or TCP bearers, using NrA2A4RsrpHandoverAlgorithm or NrA3RsrpHandoverAlgorithm to
  * trigger handovers from UE measurement reports. A list of checkpoint events states which gNB
@@ -34,7 +34,7 @@
 
 using namespace ns3;
 
-NS_LOG_COMPONENT_DEFINE("NrX2HandoverMeasuresTest");
+NS_LOG_COMPONENT_DEFINE("NrXnHandoverMeasuresTest");
 
 /**
  * @ingroup nr-test
@@ -71,11 +71,11 @@ struct CheckPointEvent
 /**
  * @ingroup nr-test
  *
- * @brief Test different X2 handover measures and algorithms, e.g. NrA2A4RsrpHandoverAlgorithm and
+ * @brief Test different Xn handover measures and algorithms, e.g. NrA2A4RsrpHandoverAlgorithm and
  * NrA3RsrpHandoverAlgorithm. Test defines different handover parameters and scenario
  * configurations.
  */
-class NrX2HandoverMeasuresTestCase : public TestCase
+class NrXnHandoverMeasuresTestCase : public TestCase
 {
   public:
     /**
@@ -93,7 +93,7 @@ class NrX2HandoverMeasuresTestCase : public TestCase
      * @param admitHo true if Ho is admitted, false if it is not admitted
      * @param useIdealRrc true if ideal RRC is to be used, false if real RRC is to be used
      */
-    NrX2HandoverMeasuresTestCase(uint32_t nGnbs,
+    NrXnHandoverMeasuresTestCase(uint32_t nGnbs,
                                  uint32_t nUes,
                                  uint32_t nDedicatedBearers,
                                  std::list<CheckPointEvent> checkPointEventList,
@@ -195,7 +195,7 @@ class NrX2HandoverMeasuresTestCase : public TestCase
 };
 
 std::string
-NrX2HandoverMeasuresTestCase::BuildNameString(uint32_t nGnbs,
+NrXnHandoverMeasuresTestCase::BuildNameString(uint32_t nGnbs,
                                               uint32_t nUes,
                                               uint32_t nDedicatedBearers,
                                               std::string checkPointEventListName,
@@ -220,7 +220,7 @@ NrX2HandoverMeasuresTestCase::BuildNameString(uint32_t nGnbs,
     return oss.str();
 }
 
-NrX2HandoverMeasuresTestCase::NrX2HandoverMeasuresTestCase(
+NrXnHandoverMeasuresTestCase::NrXnHandoverMeasuresTestCase(
     uint32_t nGnbs,
     uint32_t nUes,
     uint32_t nDedicatedBearers,
@@ -259,7 +259,7 @@ NrX2HandoverMeasuresTestCase::NrX2HandoverMeasuresTestCase(
 }
 
 void
-NrX2HandoverMeasuresTestCase::DoRun()
+NrXnHandoverMeasuresTestCase::DoRun()
 {
     NS_LOG_FUNCTION(this << BuildNameString(m_nGnbs,
                                             m_nUes,
@@ -562,7 +562,7 @@ NrX2HandoverMeasuresTestCase::DoRun()
         }
     }
 
-    m_nrHelper->AddX2Interface(gnbNodes);
+    m_nrHelper->AddXnInterface(gnbNodes);
 
     // check initial RRC connection
     const Time maxRrcConnectionEstablishmentDuration = Seconds(0.080);
@@ -570,7 +570,7 @@ NrX2HandoverMeasuresTestCase::DoRun()
     {
         NS_LOG_FUNCTION(maxRrcConnectionEstablishmentDuration);
         Simulator::Schedule(maxRrcConnectionEstablishmentDuration,
-                            &NrX2HandoverMeasuresTestCase::CheckConnected,
+                            &NrXnHandoverMeasuresTestCase::CheckConnected,
                             this,
                             *it,
                             gnbDevices.Get(0));
@@ -588,19 +588,19 @@ NrX2HandoverMeasuresTestCase::DoRun()
              checkPointTime += checkPointEventIt->checkInterval)
         {
             Simulator::Schedule(checkPointTime,
-                                &NrX2HandoverMeasuresTestCase::CheckConnected,
+                                &NrXnHandoverMeasuresTestCase::CheckConnected,
                                 this,
                                 ueDevices.Get(checkPointEventIt->ueDeviceIndex),
                                 gnbDevices.Get(checkPointEventIt->gnbDeviceIndex));
 
             Simulator::Schedule(checkPointTime,
-                                &NrX2HandoverMeasuresTestCase::SaveStats,
+                                &NrXnHandoverMeasuresTestCase::SaveStats,
                                 this,
                                 checkPointEventIt->ueDeviceIndex);
 
             Time checkStats = checkPointTime + m_statsDuration;
             Simulator::Schedule(checkStats,
-                                &NrX2HandoverMeasuresTestCase::CheckStats,
+                                &NrXnHandoverMeasuresTestCase::CheckStats,
                                 this,
                                 checkPointEventIt->ueDeviceIndex);
 
@@ -617,7 +617,7 @@ NrX2HandoverMeasuresTestCase::DoRun()
 }
 
 void
-NrX2HandoverMeasuresTestCase::CheckConnected(Ptr<NetDevice> ueDevice, Ptr<NetDevice> gnbDevice)
+NrXnHandoverMeasuresTestCase::CheckConnected(Ptr<NetDevice> ueDevice, Ptr<NetDevice> gnbDevice)
 {
     NS_LOG_FUNCTION(ueDevice << gnbDevice);
 
@@ -717,7 +717,7 @@ NrX2HandoverMeasuresTestCase::CheckConnected(Ptr<NetDevice> ueDevice, Ptr<NetDev
 }
 
 void
-NrX2HandoverMeasuresTestCase::SaveStats(uint32_t ueIndex)
+NrXnHandoverMeasuresTestCase::SaveStats(uint32_t ueIndex)
 {
     NS_LOG_FUNCTION(ueIndex);
     for (auto it = m_ueDataVector.at(ueIndex).bearerDataList.begin();
@@ -736,7 +736,7 @@ NrX2HandoverMeasuresTestCase::SaveStats(uint32_t ueIndex)
 }
 
 void
-NrX2HandoverMeasuresTestCase::CheckStats(uint32_t ueIndex)
+NrXnHandoverMeasuresTestCase::CheckStats(uint32_t ueIndex)
 {
     NS_LOG_FUNCTION(ueIndex);
     uint32_t b = 1;
@@ -781,16 +781,16 @@ NrX2HandoverMeasuresTestCase::CheckStats(uint32_t ueIndex)
 /**
  * @ingroup nr-test
  *
- * @brief NR X2 Handover Measures Test Suite
+ * @brief NR Xn Handover Measures Test Suite
  */
-class NrX2HandoverMeasuresTestSuite : public TestSuite
+class NrXnHandoverMeasuresTestSuite : public TestSuite
 {
   public:
-    NrX2HandoverMeasuresTestSuite();
+    NrXnHandoverMeasuresTestSuite();
 };
 
-NrX2HandoverMeasuresTestSuite::NrX2HandoverMeasuresTestSuite()
-    : TestSuite("nr-x2-handover-measures", Type::SYSTEM)
+NrXnHandoverMeasuresTestSuite::NrXnHandoverMeasuresTestSuite()
+    : TestSuite("nr-xn-handover-measures", Type::SYSTEM)
 {
     Time checkInterval = Seconds(1);
 
@@ -820,7 +820,7 @@ NrX2HandoverMeasuresTestSuite::NrX2HandoverMeasuresTestSuite()
     for (auto useIdealRrc : {true, false})
     {
         // nGnbs, nUes, nDBearers, celist, name, useUdp, sched, ho, admitHo, idealRrc
-        AddTestCase(new NrX2HandoverMeasuresTestCase(2,
+        AddTestCase(new NrXnHandoverMeasuresTestCase(2,
                                                      1,
                                                      0,
                                                      cel1,
@@ -831,7 +831,7 @@ NrX2HandoverMeasuresTestSuite::NrX2HandoverMeasuresTestSuite()
                                                      true,
                                                      useIdealRrc),
                     TestCase::Duration::TAKES_FOREVER);
-        AddTestCase(new NrX2HandoverMeasuresTestCase(2,
+        AddTestCase(new NrXnHandoverMeasuresTestCase(2,
                                                      1,
                                                      1,
                                                      cel1,
@@ -842,7 +842,7 @@ NrX2HandoverMeasuresTestSuite::NrX2HandoverMeasuresTestSuite()
                                                      true,
                                                      useIdealRrc),
                     TestCase::Duration::QUICK);
-        AddTestCase(new NrX2HandoverMeasuresTestCase(2,
+        AddTestCase(new NrXnHandoverMeasuresTestCase(2,
                                                      1,
                                                      2,
                                                      cel1,
@@ -853,7 +853,7 @@ NrX2HandoverMeasuresTestSuite::NrX2HandoverMeasuresTestSuite()
                                                      true,
                                                      useIdealRrc),
                     TestCase::Duration::TAKES_FOREVER);
-        AddTestCase(new NrX2HandoverMeasuresTestCase(3,
+        AddTestCase(new NrXnHandoverMeasuresTestCase(3,
                                                      1,
                                                      0,
                                                      cel2,
@@ -864,7 +864,7 @@ NrX2HandoverMeasuresTestSuite::NrX2HandoverMeasuresTestSuite()
                                                      true,
                                                      useIdealRrc),
                     TestCase::Duration::TAKES_FOREVER);
-        AddTestCase(new NrX2HandoverMeasuresTestCase(3,
+        AddTestCase(new NrXnHandoverMeasuresTestCase(3,
                                                      1,
                                                      1,
                                                      cel2,
@@ -875,7 +875,7 @@ NrX2HandoverMeasuresTestSuite::NrX2HandoverMeasuresTestSuite()
                                                      true,
                                                      useIdealRrc),
                     TestCase::Duration::TAKES_FOREVER);
-        AddTestCase(new NrX2HandoverMeasuresTestCase(3,
+        AddTestCase(new NrXnHandoverMeasuresTestCase(3,
                                                      1,
                                                      2,
                                                      cel2,
@@ -886,7 +886,7 @@ NrX2HandoverMeasuresTestSuite::NrX2HandoverMeasuresTestSuite()
                                                      true,
                                                      useIdealRrc),
                     TestCase::Duration::EXTENSIVE);
-        AddTestCase(new NrX2HandoverMeasuresTestCase(4,
+        AddTestCase(new NrXnHandoverMeasuresTestCase(4,
                                                      1,
                                                      0,
                                                      cel3,
@@ -897,7 +897,7 @@ NrX2HandoverMeasuresTestSuite::NrX2HandoverMeasuresTestSuite()
                                                      true,
                                                      useIdealRrc),
                     TestCase::Duration::EXTENSIVE);
-        AddTestCase(new NrX2HandoverMeasuresTestCase(4,
+        AddTestCase(new NrXnHandoverMeasuresTestCase(4,
                                                      1,
                                                      1,
                                                      cel3,
@@ -908,7 +908,7 @@ NrX2HandoverMeasuresTestSuite::NrX2HandoverMeasuresTestSuite()
                                                      true,
                                                      useIdealRrc),
                     TestCase::Duration::TAKES_FOREVER);
-        AddTestCase(new NrX2HandoverMeasuresTestCase(4,
+        AddTestCase(new NrXnHandoverMeasuresTestCase(4,
                                                      1,
                                                      2,
                                                      cel3,
@@ -925,7 +925,7 @@ NrX2HandoverMeasuresTestSuite::NrX2HandoverMeasuresTestSuite()
     for (auto useIdealRrc : {true, false})
     {
         // nGnbs, nUes, nDBearers, celist, name, useUdp, sched, admitHo, idealRrc
-        AddTestCase(new NrX2HandoverMeasuresTestCase(2,
+        AddTestCase(new NrXnHandoverMeasuresTestCase(2,
                                                      1,
                                                      0,
                                                      cel1,
@@ -936,7 +936,7 @@ NrX2HandoverMeasuresTestSuite::NrX2HandoverMeasuresTestSuite()
                                                      true,
                                                      useIdealRrc),
                     TestCase::Duration::EXTENSIVE);
-        AddTestCase(new NrX2HandoverMeasuresTestCase(3,
+        AddTestCase(new NrXnHandoverMeasuresTestCase(3,
                                                      1,
                                                      0,
                                                      cel2,
@@ -947,7 +947,7 @@ NrX2HandoverMeasuresTestSuite::NrX2HandoverMeasuresTestSuite()
                                                      true,
                                                      useIdealRrc),
                     TestCase::Duration::TAKES_FOREVER);
-        AddTestCase(new NrX2HandoverMeasuresTestCase(4,
+        AddTestCase(new NrXnHandoverMeasuresTestCase(4,
                                                      1,
                                                      0,
                                                      cel3,
@@ -965,7 +965,7 @@ NrX2HandoverMeasuresTestSuite::NrX2HandoverMeasuresTestSuite()
     for (auto useIdealRrc : {true, false})
     {
         // nGnbs, nUes, nDBearers, celist, name, useUdp, sched, admitHo, idealRrc
-        AddTestCase(new NrX2HandoverMeasuresTestCase(2,
+        AddTestCase(new NrXnHandoverMeasuresTestCase(2,
                                                      1,
                                                      0,
                                                      cel1,
@@ -976,7 +976,7 @@ NrX2HandoverMeasuresTestSuite::NrX2HandoverMeasuresTestSuite()
                                                      true,
                                                      useIdealRrc),
                     TestCase::Duration::EXTENSIVE);
-        AddTestCase(new NrX2HandoverMeasuresTestCase(3,
+        AddTestCase(new NrXnHandoverMeasuresTestCase(3,
                                                      1,
                                                      0,
                                                      cel2,
@@ -987,7 +987,7 @@ NrX2HandoverMeasuresTestSuite::NrX2HandoverMeasuresTestSuite()
                                                      true,
                                                      useIdealRrc),
                     TestCase::Duration::TAKES_FOREVER);
-        AddTestCase(new NrX2HandoverMeasuresTestCase(4,
+        AddTestCase(new NrXnHandoverMeasuresTestCase(4,
                                                      1,
                                                      0,
                                                      cel3,
@@ -1004,7 +1004,7 @@ NrX2HandoverMeasuresTestSuite::NrX2HandoverMeasuresTestSuite()
     for (auto useIdealRrc : {true, false})
     {
         // nGnbs, nUes, nDBearers, celist, name, useUdp, sched, admitHo, idealRrc
-        AddTestCase(new NrX2HandoverMeasuresTestCase(2,
+        AddTestCase(new NrXnHandoverMeasuresTestCase(2,
                                                      1,
                                                      0,
                                                      cel1,
@@ -1015,7 +1015,7 @@ NrX2HandoverMeasuresTestSuite::NrX2HandoverMeasuresTestSuite()
                                                      true,
                                                      useIdealRrc),
                     TestCase::Duration::QUICK);
-        AddTestCase(new NrX2HandoverMeasuresTestCase(3,
+        AddTestCase(new NrXnHandoverMeasuresTestCase(3,
                                                      1,
                                                      0,
                                                      cel2,
@@ -1026,7 +1026,7 @@ NrX2HandoverMeasuresTestSuite::NrX2HandoverMeasuresTestSuite()
                                                      true,
                                                      useIdealRrc),
                     TestCase::Duration::TAKES_FOREVER);
-        AddTestCase(new NrX2HandoverMeasuresTestCase(4,
+        AddTestCase(new NrXnHandoverMeasuresTestCase(4,
                                                      1,
                                                      0,
                                                      cel3,
@@ -1039,10 +1039,10 @@ NrX2HandoverMeasuresTestSuite::NrX2HandoverMeasuresTestSuite()
                     TestCase::Duration::EXTENSIVE);
     }
 
-} // end of NrX2HandoverMeasuresTestSuite ()
+} // end of NrXnHandoverMeasuresTestSuite ()
 
 /**
  * @ingroup nr-test
  * Static variable for test initialization
  */
-static NrX2HandoverMeasuresTestSuite g_NrX2HandoverMeasuresTestSuiteInstance;
+static NrXnHandoverMeasuresTestSuite g_NrXnHandoverMeasuresTestSuiteInstance;

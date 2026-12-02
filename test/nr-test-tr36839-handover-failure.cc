@@ -310,7 +310,7 @@ NrTr36839HandoverFailureTestCase::RunScenario(bool tr36839Enabled)
     serverApps.Start(Seconds(0.1));
     clientApps.Start(Seconds(0.1));
 
-    nrHelper->AddX2Interface(gnbNodes);
+    nrHelper->AddXnInterface(gnbNodes);
 
     // Drive the exact ordering the feature keys off. At 0.4 s the UE is teleported 15 km from
     // the source, so out-of-sync indications accumulate and T310 starts. At 0.6 s -- while that

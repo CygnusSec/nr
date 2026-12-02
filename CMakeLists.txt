@@ -91,6 +91,7 @@ set(source_files
     model/lena-error-model.cc
     model/nr-a2-a4-rsrp-handover-algorithm.cc
     model/nr-a3-rsrp-handover-algorithm.cc
+    model/nr-conditional-handover-algorithm.cc
     model/nr-amc.cc
     model/nr-anr.cc
     model/nr-asn1-header.cc
@@ -121,8 +122,9 @@ set(source_files
     model/nr-epc-pgw-application.cc
     model/nr-epc-sgw-application.cc
     model/nr-epc-ue-nas.cc
-    model/nr-epc-x2-header.cc
-    model/nr-epc-x2.cc
+    model/nr-epc-xn-header.cc
+    model/nr-epc-xn-ltm-header.cc
+    model/nr-epc-xn.cc
     model/nr-error-model.cc
     model/nr-fh-control.cc
     model/nr-fh-phy-sap.cc
@@ -287,6 +289,7 @@ set(header_files
     model/lena-error-model.h
     model/nr-a2-a4-rsrp-handover-algorithm.h
     model/nr-a3-rsrp-handover-algorithm.h
+    model/nr-conditional-handover-algorithm.h
     model/nr-amc.h
     model/nr-anr-sap.h
     model/nr-anr.h
@@ -324,9 +327,10 @@ set(header_files
     model/nr-epc-s1ap-sap.h
     model/nr-epc-sgw-application.h
     model/nr-epc-ue-nas.h
-    model/nr-epc-x2-header.h
-    model/nr-epc-x2-sap.h
-    model/nr-epc-x2.h
+    model/nr-epc-xn-header.h
+    model/nr-epc-xn-ltm-header.h
+    model/nr-epc-xn-sap.h
+    model/nr-epc-xn.h
     model/nr-error-model.h
     model/nr-fh-control.h
     model/nr-fh-phy-sap.h
@@ -516,7 +520,7 @@ set(test_sources
     test/nr-interference-saturating-signal-test.cc
     test/nr-ue-handover-interference-test.cc
     test/nr-ue-mac-stale-bsr-test.cc
-    test/nr-x2-forwarding-drop-test.cc
+    test/nr-xn-forwarding-drop-test.cc
     test/nr-transmit-filter-test.cc
     test/nr-test-ipv6-routing.cc
     test/nr-test-l2sm-eesm.cc
@@ -562,8 +566,15 @@ set(test_sources
     test/nr-test-rrc-reestablishment.cc
     test/nr-test-rrc-state-transition.cc
     test/nr-test-cell-selection.cc
-    test/nr-test-x2-handover.cc
-    test/nr-test-x2-handover-measures.cc
+    test/nr-test-xn-handover.cc
+    test/nr-test-conditional-handover-algorithm.cc
+    test/nr-test-conditional-handover-preparation.cc
+    test/nr-test-daps-handover-preparation.cc
+    test/nr-test-ltm-preparation.cc
+    test/nr-test-xn-handover-measures.cc
+    test/nr-test-xnap-conformance.cc
+    test/nr-test-xnap-ltm-conformance.cc
+    test/nr-xnap-runtime.cc
     test/nr-test-same-cell-bwp-switch.cc
     test/nr-test-inter-freq-handover.cc
     test/nr-test-handover-delay.cc
@@ -581,6 +592,7 @@ set(test_sources
     test/nr-test-tr36839-handover-failure.cc
     test/nr-test-handover-metrics-guards.cc
     test/nr-test-handover-target-admission.cc
+    test/nr-test-handover-xn-races.cc
     test/nr-test-mib-wait-reselection.cc
     test/nr-test-stray-rrc-request.cc
     test/nr-test-mobility-state-ttt.cc

@@ -15,7 +15,9 @@
 #include "ns3/simulator.h"
 
 #include <list>
+#include <memory>
 #include <stdint.h>
+#include <vector>
 
 namespace ns3
 {
@@ -239,6 +241,9 @@ class NR_EXPORT NrRrcSap
         RlcConfig rlcConfig;                       ///< RLC config
         uint8_t logicalChannelIdentity;            ///< logical channel identify
         LogicalChannelConfig logicalChannelConfig; ///< logical channel config
+        /// DAPS bearer (Rel-16 daps-Config of RadioBearerConfig, TS 38.331 clause 6.3.2); only
+        /// meaningful in a reconfiguration with sync (TS 38.331 clause 5.3.5.5.2)
+        bool dapsHandover{false};
     };
 
     /// PreambleInfo structure
@@ -510,6 +515,13 @@ class NR_EXPORT NrRrcSap
 
         /// Number of measurement reports applicable, always assumed to be infinite.
         uint8_t reportAmount;
+
+        /// reportType condTriggerConfig (CondTriggerConfig-r16, TS 38.331 clause 6.3.2): the
+        /// event is a conditional event (condEventA3, condEventA4 or condEventA5, given by
+        /// eventId) that an execution condition of a conditional reconfiguration refers to.
+        /// It is evaluated as specified in TS 38.331 clause 5.3.5.13.4 and never triggers a
+        /// measurement report (clause 5.5.4.1).
+        bool condTriggerConfig{false};
 
         /// Report config eutra function
         ReportConfigEutra()
@@ -946,6 +958,98 @@ class NR_EXPORT NrRrcSap
         std::list<uint8_t> sCellToReleaseList;      ///< SCell to release list
     };
 
+    struct RrcConnectionReconfiguration;
+
+    /// Largest number of conditional reconfiguration candidates (maxNrofCondCells-r16, TS
+    /// 38.331 clause 6.4)
+    static constexpr uint8_t MAX_NROF_COND_CELLS = 8;
+
+    /// CondReconfigToAddMod-r16 structure (TS 38.331 clause 6.3.2)
+    struct NR_EXPORT CondReconfigToAddMod
+    {
+        uint8_t condReconfigId{1}; ///< condReconfigId (1..maxNrofCondCells)
+        /// condExecutionCond: the one or two MeasId whose reportConfig is a condTriggerConfig.
+        /// Empty if absent (Need M: the stored execution condition is kept).
+        std::vector<uint8_t> condExecutionCond;
+        /// condRRCReconfig: the RRCReconfiguration with reconfigurationWithSync that the
+        /// candidate target generated. Null if absent (the stored one is kept).
+        std::shared_ptr<const RrcConnectionReconfiguration> condRrcReconfig;
+    };
+
+    /// ConditionalReconfiguration-r16 structure (TS 38.331 clause 6.3.2)
+    struct NR_EXPORT ConditionalReconfiguration
+    {
+        /// attemptCondReconfig: after a radio link failure or a handover failure the UE
+        /// executes the conditional reconfiguration of the selected cell if that cell is a
+        /// candidate (TS 38.331 clause 5.3.7.3)
+        bool attemptCondReconfig{false};
+        std::vector<uint8_t> condReconfigToRemoveList;              ///< condReconfigToRemoveList
+        std::vector<CondReconfigToAddMod> condReconfigToAddModList; ///< condReconfigToAddModList
+    };
+
+    /// Largest number of LTM candidate configurations (maxNrofLTM-Configs-r18, TS 38.331 clause
+    /// 6.4)
+    static constexpr uint8_t MAX_NROF_LTM_CONFIGS = 8;
+
+    /// LTM-Candidate-r18 structure (TS 38.331 clause 6.3.2), with the fields that the model uses
+    struct NR_EXPORT LtmCandidate
+    {
+        uint8_t ltmCandidateId{1};   ///< ltm-CandidateId (1..maxNrofLTM-Configs)
+        uint16_t ltmCandidatePci{0}; ///< ltm-CandidatePCI: the SpCell of the candidate
+        /// ltm-CandidateConfig: the RRCReconfiguration with reconfigurationWithSync that the
+        /// candidate cell generated. It is a complete configuration (ltm-ConfigComplete), so no
+        /// ltm-ReferenceConfiguration is used. Null if absent (Need M: the stored one is kept).
+        std::shared_ptr<const RrcConnectionReconfiguration> ltmCandidateConfig;
+        /// ltm-EarlyUL-SyncConfig is present: the UE may be ordered to transmit a preamble to
+        /// the candidate cell before the cell switch. Its content, the PRACH configuration of
+        /// the candidate cell, is the one of the rachConfigCommon of ltmCandidateConfig.
+        bool haveEarlyUlSyncConfig{false};
+        bool haveLtmNoResetId{false}; ///< ltm-NoResetID is present
+        uint8_t ltmNoResetId{1};      ///< ltm-NoResetID (1..maxNrofLTM-Configs-plus1)
+        /// ltm-NoSecurityChangeID-r19 is present (TS 38.331 V19 clause 6.3.2)
+        bool haveLtmNoSecurityChangeId{false};
+        /// ltm-NoSecurityChangeID-r19: a cell switch to a candidate whose value differs from
+        /// the one of the serving cell changes the security key (clause 5.3.5.18.6)
+        uint8_t ltmNoSecurityChangeId{1};
+    };
+
+    /// LTM-Config-r18 structure (TS 38.331 clause 6.3.2), with the fields that the model uses
+    struct NR_EXPORT LtmConfig
+    {
+        std::vector<uint8_t> ltmCandidateToReleaseList;     ///< ltm-CandidateToReleaseList
+        std::vector<LtmCandidate> ltmCandidateToAddModList; ///< ltm-CandidateToAddModList
+        bool haveLtmServingCellNoResetId{false};            ///< ltm-ServingCellNoResetID is present
+        uint8_t ltmServingCellNoResetId{1};                 ///< ltm-ServingCellNoResetID
+        /// ltm-ServingCellNoSecurityChangeID-r19 is present (TS 38.331 V19 clause 6.3.2)
+        bool haveLtmServingCellNoSecurityChangeId{false};
+        uint8_t ltmServingCellNoSecurityChangeId{1}; ///< ltm-ServingCellNoSecurityChangeID-r19
+        /// Period, in milliseconds, of the L1 measurement report of the candidate cells
+        /// (reportSlotConfig of a periodic LTM-CSI-ReportConfig, which TS 38.331 puts in the
+        /// CSI-MeasConfig of the serving cell). Zero: the UE sends no L1 measurement report.
+        uint16_t l1ReportPeriodMs{0};
+        /// attemptLTM-Switch: after a radio link failure, or the failure of an LTM cell switch
+        /// that the network commanded, the UE performs an LTM cell switch to the cell that it
+        /// selects if this is an LTM candidate cell (TS 38.331 clause 5.3.7.3)
+        bool attemptLtmSwitch{false};
+    };
+
+    /// L1 measurement report of the LTM candidate cells (TS 38.300 clause 9.2.3.5.2, step 5).
+    /// It stands for the LTM CSI report that the UE sends on PUCCH or PUSCH according to
+    /// LTM-CSI-ReportConfig, with the L1-RSRP as measured, not quantized.
+    struct NR_EXPORT LtmL1MeasurementReport
+    {
+        /// L1-RSRP of one LTM candidate cell
+        struct NR_EXPORT Item
+        {
+            uint8_t ltmCandidateId{1}; ///< ltm-CandidateId (1..maxNrofLTM-Configs)
+            double rsrpDbm{0.0};       ///< L1-RSRP in dBm
+        };
+
+        bool haveServingCell{false};  ///< the L1-RSRP of the SpCell is included (spCellInclusion)
+        double servingRsrpDbm{0.0};   ///< L1-RSRP of the SpCell in dBm
+        std::vector<Item> candidates; ///< the reported candidate cells
+    };
+
     /// RrcConnectionReconfiguration structure
     struct NR_EXPORT RrcConnectionReconfiguration
     {
@@ -961,12 +1065,31 @@ class NR_EXPORT NrRrcSap
         /// 3GPP TS 36.331 v.11.10 R11 Sec. 6.2.2 pag. 147 (also known as ETSI TS 136 331 v.11.10
         /// Feb-2015)
         NonCriticalExtensionConfiguration nonCriticalExtension;
+        /// daps-SourceRelease (Rel-16, RRCReconfiguration-v1610-IEs of TS 38.331 clause 6.2.2):
+        /// the UE releases the source cell part of a DAPS handover (TS 38.331 clause 5.3.5.3)
+        bool dapsSourceRelease{false};
+        /// whether conditionalReconfiguration is present
+        bool haveConditionalReconfiguration{false};
+        /// conditionalReconfiguration (Rel-16, RRCReconfiguration-v1610-IEs of TS 38.331 clause
+        /// 6.2.2): the conditional handover candidates the UE stores in VarConditionalReconfig
+        /// (TS 38.331 clause 5.3.5.13)
+        ConditionalReconfiguration conditionalReconfiguration;
+        /// whether ltm-Config is present (set to setup)
+        bool haveLtmConfig{false};
+        /// ltm-Config (Rel-18, RRCReconfiguration-v1800-IEs of TS 38.331 clause 6.2.2): the LTM
+        /// candidate configurations that the UE stores (TS 38.331 clause 5.3.5.18)
+        LtmConfig ltmConfig;
+        /// ltm-Config is set to release (TS 38.331 clause 5.3.5.18.7)
+        bool ltmConfigRelease{false};
     };
 
     /// RrcConnectionReconfigurationCompleted structure
     struct NR_EXPORT RrcConnectionReconfigurationCompleted
     {
         uint8_t rrcTransactionIdentifier; ///< RRC transaction identifier
+        /// appliedLTM-CandidateId (Rel-18, TS 38.331 clause 5.3.5.3): the candidate
+        /// configuration applied by the LTM cell switch that this message completes, 0 if absent
+        uint8_t appliedLtmCandidateId{0};
     };
 
     /// RrcConnectionReestablishmentRequest structure

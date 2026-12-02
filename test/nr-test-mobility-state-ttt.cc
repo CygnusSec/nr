@@ -227,7 +227,7 @@ NrMobilityStateTttTestCase::RunScenario(bool mseEnabled, Time& firstHandoverTime
 
     nrHelper->AttachToGnb(ueDevices.Get(0), gnbDevices.Get(0));
 
-    nrHelper->AddX2Interface(gnbNodes);
+    nrHelper->AddXnInterface(gnbNodes);
 
     // Count UE-side handover starts via the NrUeRrc HandoverStart trace source.
     Ptr<NrUeRrc> ueRrc = ueDevices.Get(0)->GetObject<NrUeNetDevice>()->GetRrc();

@@ -27,7 +27,7 @@ namespace ns3
 class Node;
 class NetDevice;
 class VirtualNetDevice;
-class NrEpcX2;
+class NrEpcXn;
 
 /**
  * @ingroup nr
@@ -64,7 +64,7 @@ class NR_EXPORT NrEpcHelper : public Object
      *
      * This is the point where the RAN is connected to the core: when nrGnbNetDevice is an
      * NrGnbNetDevice, implementations must connect its RRC to the core-facing entity providing
-     * NrEpcGnbS1SapProvider (and to an X2 entity, if X2 is supported). NrHelper does not
+     * NrEpcGnbS1SapProvider (and to an Xn entity, if Xn is supported). NrHelper does not
      * make any assumption on the classes used to realize the core network.
      *
      * @param gnbNode the previously created gNB node which is to be
@@ -83,12 +83,12 @@ class NR_EXPORT NrEpcHelper : public Object
     virtual void AddUe(Ptr<NetDevice> ueNrDevice, uint64_t imsi) = 0;
 
     /**
-     * Add an X2 interface between two gNB
+     * Add an Xn interface between two gNB
      *
-     * @param gnbNode1 one gNB peer of the X2 interface
-     * @param gnbNode2 the other gNB peer of the X2 interface
+     * @param gnbNode1 one gNB peer of the Xn interface
+     * @param gnbNode2 the other gNB peer of the Xn interface
      */
-    virtual void AddX2Interface(Ptr<Node> gnbNode1, Ptr<Node> gnbNode2) = 0;
+    virtual void AddXnInterface(Ptr<Node> gnbNode1, Ptr<Node> gnbNode2) = 0;
 
     /**
      * Add an S1 interface between an gNB and a SGW

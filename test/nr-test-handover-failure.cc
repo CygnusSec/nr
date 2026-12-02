@@ -11,7 +11,7 @@
  * @ingroup test
  * @file nr-test-handover-failure.cc
  *
- * @brief Test suite (nr-handover-failure) verifying that X2 handover failures are detected and
+ * @brief Test suite (nr-handover-failure) verifying that Xn handover failures are detected and
  * reported for different causes. Each test case attaches a UE to a source gNB and schedules a
  * handover to a target gNB, then provokes a failure by constraining the random access
  * configuration or the RRC timers: exceeding the maximum RACH preamble transmissions towards the
@@ -411,11 +411,11 @@ NrHandoverFailureTestCase::DoRun()
     // For REAL RRC test cases where the handover failure is expected due to
     // joining/leaving timeout, we need to check if the handover failure can
     // actually occur with REAL RRC. Some test cases are designed specifically
-    // for ideal RRC where the X2 handover fails.
+    // for ideal RRC where the Xn handover fails.
     Time hoJoiningTimeout = m_handoverJoiningTimeout;
     if (!m_disableRlfDetection && m_handoverJoiningTimeout < m_simulationDuration)
     {
-        // With REAL RRC, the X2 handover succeeds, so the joining timeout
+        // With REAL RRC, the Xn handover succeeds, so the joining timeout
         // never fires before the handover completes. Skip this test case.
         m_skipTest = true;
         hoJoiningTimeout = m_simulationDuration + Seconds(1);
@@ -519,7 +519,7 @@ NrHandoverFailureTestCase::DoRun()
     // during the simulation, so their traces cannot be connected via Config::Connect.
 
     // Prepare handover.
-    nrHelper->AddX2Interface(gnbNodes);
+    nrHelper->AddXnInterface(gnbNodes);
     nrHelper->AttachToGnb(ueDev, gnbDevs.Get(0));
     nrHelper->HandoverRequest(m_handoverTime, ueDev, gnbDevs.Get(0), gnbDevs.Get(1));
 
@@ -862,7 +862,7 @@ NrHandoverFailureTestCase::DoTeardown()
     if (m_skipTest)
     {
         NS_LOG_INFO("Test skipped: handover joining timeout cannot fire with REAL RRC "
-                    "because X2 handover succeeds");
+                    "because Xn handover succeeds");
         return;
     }
 
@@ -873,7 +873,7 @@ NrHandoverFailureTestCase::DoTeardown()
  * @ingroup nr-test
  *
  * The following log components can be used to debug this test's behavior:
- * NrHandoverFailureTest:NrGnbRrc:NrGnbMac:NrUeRrc:NrEpcX2
+ * NrHandoverFailureTest:NrGnbRrc:NrGnbMac:NrUeRrc:NrEpcXn
  *
  * @brief NR Handover Failure Test Suite
  */

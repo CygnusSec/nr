@@ -1125,8 +1125,8 @@ class NR_EXPORT NrHelper : public Object
     void UpdateDeviceConfigs(const NetDeviceContainer& netDevs);
 
     // Handover related functions
-    void AddX2Interface(NodeContainer gnbNodes);
-    void AddX2Interface(Ptr<Node> gnbNode1, Ptr<Node> gnbNode2);
+    void AddXnInterface(NodeContainer gnbNodes);
+    void AddXnInterface(Ptr<Node> gnbNode1, Ptr<Node> gnbNode2);
 
     std::string GetHandoverAlgorithmType() const;
     void SetHandoverAlgorithmType(std::string type);

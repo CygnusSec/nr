@@ -15,6 +15,22 @@ http://www.nsnam.org including tutorials: https://www.nsnam.org/documentation/
 Consult the file CHANGES.md for more detailed information about changed
 API and behavior across releases.
 
+Release NR-v5.4 (under development)
+-----------------------------------
+
+Bugs fixed
+----------
+- Fixed the simulation aborting with "overwriting a pre-existing entry in
+  m_xnuTeidInfoMap" when a UE was handed back to a gNB that had not yet released
+  the context the UE left there (e.g., a lost Xn UE CONTEXT RELEASE). The
+  joining context takes over the Xn-U TEID mapping of its bearers. Covered by
+  the new ``nr-handover-xn-races`` test suite.
+- Fixed a UE staying in handover preparation forever, refused any other
+  handover, when the target gNB did not answer the Xn HANDOVER REQUEST. The
+  source gNB cancels the handover after the new
+  ``NrGnbRrc::HandoverPreparationTimeoutDuration`` (TXnRELOCprep, 1 s by default)
+  and keeps serving the UE.
+
 Release NR-v5.3
 ---------------
 

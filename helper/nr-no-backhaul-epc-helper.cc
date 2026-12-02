@@ -24,7 +24,7 @@
 #include "ns3/nr-epc-pgw-application.h"
 #include "ns3/nr-epc-sgw-application.h"
 #include "ns3/nr-epc-ue-nas.h"
-#include "ns3/nr-epc-x2.h"
+#include "ns3/nr-epc-xn.h"
 #include "ns3/nr-gnb-net-device.h"
 #include "ns3/nr-gnb-rrc.h"
 #include "ns3/nr-ue-net-device.h"

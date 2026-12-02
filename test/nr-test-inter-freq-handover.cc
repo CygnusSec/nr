@@ -10,7 +10,7 @@
  * on different carrier frequencies (2.8 and 3.5 GHz), optionally with different numerologies. A
  * single UE with one bandwidth part per carrier starts on gNB0 and moves towards gNB1 while a
  * downlink UDP flow runs; each gNB registers the other's ARFCN as a neighbour measurement
- * frequency so the A3-RSRP algorithm can trigger an X2 handover to the cross-frequency cell. The
+ * frequency so the A3-RSRP algorithm can trigger an Xn handover to the cross-frequency cell. The
  * test asserts that at least one handover completes onto the other-ARFCN cell and that downlink
  * data flowed before the handover and keeps flowing (sustained) on the target cell afterwards.
  * All four combinations of ideal/real RRC and same/inter numerology are exercised.
@@ -40,7 +40,7 @@ NS_LOG_COMPONENT_DEFINE("NrInterFreqHandoverTest");
  * different numerologies. A single UE, equipped with one bandwidth part per
  * carrier frequency, starts attached to the first gNB and moves towards the
  * second. The A3-RSRP handover algorithm is expected to detect the stronger
- * neighbour on the other frequency, trigger an X2 handover, and the UE is
+ * neighbour on the other frequency, trigger an Xn handover, and the UE is
  * expected to re-establish on the target cell with data still flowing.
  *
  * This exercises the inter-frequency measurement support: the gNBs register
@@ -285,7 +285,7 @@ NrInterFreqHandoverTestCase::DoRun()
     clientApps.Start(MilliSeconds(50));
     sinkApps.Start(MilliSeconds(40));
 
-    nrHelper->AddX2Interface(gnbNodes);
+    nrHelper->AddXnInterface(gnbNodes);
 
     // Connect to the gNB HandoverEndOk trace to detect successful handovers.
     Config::Connect("/NodeList/*/DeviceList/*/$ns3::NrGnbNetDevice/NrGnbRrc/HandoverEndOk",
@@ -308,7 +308,7 @@ NrInterFreqHandoverTestCase::DoRun()
     Simulator::Run();
 
     // The UE measured the neighbour gNB on a different carrier frequency, the
-    // A3 event was triggered for that cross-ARFCN neighbour, and an X2 handover
+    // A3 event was triggered for that cross-ARFCN neighbour, and an Xn handover
     // onto it completed successfully.
     NS_TEST_ASSERT_MSG_GT_OR_EQ(m_handoverCount,
                                 1,

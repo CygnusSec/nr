@@ -61,14 +61,14 @@ class NR_EXPORT NrAnrSapProvider
     virtual bool GetNoHo(uint16_t cellId) const = 0;
 
     /**
-     * @brief Get the value of *No X2* field of a neighbouring cell from the
+     * @brief Get the value of *No Xn* field of a neighbouring cell from the
      *        Neighbour Relation Table (NRT).
      * @param cellId the Physical Cell ID of the neighbouring cell of interest
-     * @return if true, the Neighbour Relation shall *not* use an X2 interface in
+     * @return if true, the Neighbour Relation shall *not* use an Xn interface in
      *         order to initiate procedures towards the eNodeB parenting the
      *         target cell
      */
-    virtual bool GetNoX2(uint16_t cellId) const = 0;
+    virtual bool GetNoXn(uint16_t cellId) const = 0;
 
 }; // end of class NrAnrSapProvider
 
@@ -126,7 +126,7 @@ class MemberNrAnrSapProvider : public NrAnrSapProvider
     void AddNeighbourRelation(uint16_t cellId) override;
     bool GetNoRemove(uint16_t cellId) const override;
     bool GetNoHo(uint16_t cellId) const override;
-    bool GetNoX2(uint16_t cellId) const override;
+    bool GetNoXn(uint16_t cellId) const override;
 
   private:
     C* m_owner; ///< the owner class
@@ -169,9 +169,9 @@ MemberNrAnrSapProvider<C>::GetNoHo(uint16_t cellId) const
 
 template <class C>
 bool
-MemberNrAnrSapProvider<C>::GetNoX2(uint16_t cellId) const
+MemberNrAnrSapProvider<C>::GetNoXn(uint16_t cellId) const
 {
-    return m_owner->DoGetNoX2(cellId);
+    return m_owner->DoGetNoXn(cellId);
 }
 
 /**

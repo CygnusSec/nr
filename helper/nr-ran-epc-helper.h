@@ -21,8 +21,8 @@ class NrEpcGnbApplication;
  * @brief Base class of the EPC helpers, installing the RAN side of the RAN-core interfaces.
  *
  * This helper installs on each gNB node the NrEpcGnbApplication, which terminates the S1
- * interface (S1-AP control plane and GTP-U user plane) on the gNB side, and the NrEpcX2
- * entity, and connects them to the RRC of the gNB. It also creates the X2 links between gNBs.
+ * interface (S1-AP control plane and GTP-U user plane) on the gNB side, and the NrEpcXn
+ * entity, and connects them to the RRC of the gNB. It also creates the Xn links between gNBs.
  *
  * It does not create any core network node. Subclasses provide the core network, connecting
  * each gNB to it in ConnectGnbToCore(), and implement the rest of the NrEpcHelper interface.
@@ -41,7 +41,7 @@ class NR_EXPORT NrRanEpcHelper : public NrEpcHelper
 
     // inherited from NrEpcHelper
     void AddGnb(Ptr<Node> gnbNode, Ptr<NetDevice> nrGnbNetDevice, uint16_t cellId) override;
-    void AddX2Interface(Ptr<Node> gnbNode1, Ptr<Node> gnbNode2) override;
+    void AddXnInterface(Ptr<Node> gnbNode1, Ptr<Node> gnbNode2) override;
     void AddS1Interface(Ptr<Node> gnb,
                         Ipv4Address gnbAddress,
                         Ipv4Address sgwAddress,
@@ -77,21 +77,21 @@ class NR_EXPORT NrRanEpcHelper : public NrEpcHelper
                                   Ipv4Address sgwAddress) = 0;
 
     /**
-     * @brief DoAddX2Interface: Call AddX2Interface on top of the Gnb device pointers
+     * @brief DoAddXnInterface: Call AddXnInterface on top of the Gnb device pointers
      *
-     * @param gnb1X2 EPCX2 of gNB1
+     * @param gnb1Xn EPCXn of gNB1
      * @param gnb1NrDev NR device of gNB1
-     * @param gnb1X2Address Address for gNB1
-     * @param gnb2X2 EPCX2 of gNB2
+     * @param gnb1XnAddress Address for gNB1
+     * @param gnb2Xn EPCXn of gNB2
      * @param gnb2NrDev NR device of gNB2
-     * @param gnb2X2Address Address for gNB2
+     * @param gnb2XnAddress Address for gNB2
      */
-    virtual void DoAddX2Interface(const Ptr<NrEpcX2>& gnb1X2,
+    virtual void DoAddXnInterface(const Ptr<NrEpcXn>& gnb1Xn,
                                   const Ptr<NetDevice>& gnb1NrDev,
-                                  const Ipv4Address& gnb1X2Address,
-                                  const Ptr<NrEpcX2>& gnb2X2,
+                                  const Ipv4Address& gnb1XnAddress,
+                                  const Ptr<NrEpcXn>& gnb2Xn,
                                   const Ptr<NetDevice>& gnb2NrDev,
-                                  const Ipv4Address& gnb2X2Address) const;
+                                  const Ipv4Address& gnb2XnAddress) const;
 
   private:
     static constexpr uint16_t GTPU_UDP_PORT{2152}; ///< UDP port of GTP-U, fixed by the standard
@@ -99,35 +99,35 @@ class NR_EXPORT NrRanEpcHelper : public NrEpcHelper
     uint32_t m_coreIndex; ///< index of this core network among the core networks
 
     /**
-     * helper to assign addresses to X2 NetDevices
+     * helper to assign addresses to Xn NetDevices
      */
-    Ipv4AddressHelper m_x2Ipv4AddressHelper;
+    Ipv4AddressHelper m_xnIpv4AddressHelper;
 
     /**
-     * The data rate to be used for the next X2 link to be created
+     * The data rate to be used for the next Xn link to be created
      */
-    DataRate m_x2LinkDataRate;
+    DataRate m_xnLinkDataRate;
 
     /**
-     * The delay to be used for the next X2 link to be created
+     * The delay to be used for the next Xn link to be created
      */
-    Time m_x2LinkDelay;
+    Time m_xnLinkDelay;
 
     /**
-     * The MTU of the next X2 link to be created. Note that,
-     * because of some big X2 messages, you need a big MTU.
+     * The MTU of the next Xn link to be created. Note that,
+     * because of some big Xn messages, you need a big MTU.
      */
-    uint16_t m_x2LinkMtu;
+    uint16_t m_xnLinkMtu;
 
     /**
-     * Enable PCAP generation for X2 link
+     * Enable PCAP generation for Xn link
      */
-    bool m_x2LinkEnablePcap;
+    bool m_xnLinkEnablePcap;
 
     /**
-     * Prefix for the PCAP file for the X2 link
+     * Prefix for the PCAP file for the Xn link
      */
-    std::string m_x2LinkPcapPrefix;
+    std::string m_xnLinkPcapPrefix;
 };
 
 } // namespace ns3

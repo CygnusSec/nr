@@ -1673,6 +1673,29 @@ NrUeRrc::DoRecvRrcConnectionReconfiguration(NrRrcSap::RrcConnectionReconfigurati
             {
                 ApplyMeasConfig(msg.measConfig);
             }
+            // TS 38.331 clause 5.3.5.3: a reconfiguration with sync removes every entry of
+            // VarConditionalReconfig. The standard does so once the random access to the target
+            // completes; the entries are of no use meanwhile, as they are not evaluated.
+            m_attemptCondReconfig = false;
+            ClearVarConditionalReconfig();
+            // TS 38.331 clause 5.3.5.3: ltm-Config set to release
+            if (msg.ltmConfigRelease)
+            {
+                ReleaseLtmConfig();
+            }
+            // daps-Config of the DRBs (TS 38.331 clause 5.3.5.5.2). The source connection is not
+            // kept for them yet.
+            m_dapsConfiguredDrbs.clear();
+            if (msg.haveRadioResourceConfigDedicated)
+            {
+                for (const auto& drb : msg.radioResourceConfigDedicated.drbToAddModList)
+                {
+                    if (drb.dapsHandover)
+                    {
+                        m_dapsConfiguredDrbs.insert(drb.drbIdentity);
+                    }
+                }
+            }
             // RRC connection reconfiguration completed will be sent
             // after handover is complete
         }
@@ -1691,6 +1714,19 @@ NrUeRrc::DoRecvRrcConnectionReconfiguration(NrRrcSap::RrcConnectionReconfigurati
             if (msg.haveMeasConfig)
             {
                 ApplyMeasConfig(msg.measConfig);
+            }
+            if (msg.haveConditionalReconfiguration)
+            {
+                ApplyConditionalReconfiguration(msg.conditionalReconfiguration);
+            }
+            // TS 38.331 clause 5.3.5.3: ltm-Config set to release or to setup
+            if (msg.ltmConfigRelease)
+            {
+                ReleaseLtmConfig();
+            }
+            if (msg.haveLtmConfig)
+            {
+                ApplyLtmConfig(msg.ltmConfig);
             }
             NrRrcSap::RrcConnectionReconfigurationCompleted msg2{};
             msg2.rrcTransactionIdentifier = msg.rrcTransactionIdentifier;
@@ -2940,6 +2976,146 @@ NrUeRrc::SaveUeMeasurements(uint16_t cellId,
 } // end of void SaveUeMeasurements
 
 void
+NrUeRrc::ApplyConditionalReconfiguration(const NrRrcSap::ConditionalReconfiguration& cr)
+{
+    NS_LOG_FUNCTION(this);
+    m_attemptCondReconfig = cr.attemptCondReconfig;
+
+    // TS 38.331 clause 5.3.5.13.2: conditional reconfiguration removal. An identity that is
+    // not part of the current configuration is not an error.
+    for (uint8_t condReconfigId : cr.condReconfigToRemoveList)
+    {
+        if (m_varConditionalReconfig.erase(condReconfigId) > 0)
+        {
+            NS_LOG_INFO("IMSI " << m_imsi << " removed condReconfigId " << +condReconfigId);
+        }
+    }
+
+    // TS 38.331 clause 5.3.5.13.3: conditional reconfiguration addition/modification
+    for (const auto& addMod : cr.condReconfigToAddModList)
+    {
+        auto it = m_varConditionalReconfig.find(addMod.condReconfigId);
+        if (it != m_varConditionalReconfig.end())
+        {
+            // The execution condition and the stored reconfiguration are replaced by the ones
+            // that are present
+            if (!addMod.condExecutionCond.empty())
+            {
+                it->second.condExecutionCond = addMod.condExecutionCond;
+            }
+            if (addMod.condRrcReconfig)
+            {
+                it->second.condRrcReconfig = addMod.condRrcReconfig;
+            }
+        }
+        else
+        {
+            if (!addMod.condRrcReconfig || addMod.condExecutionCond.empty() ||
+                !addMod.condRrcReconfig->haveMobilityControlInfo)
+            {
+                NS_LOG_WARN("Ignoring the new condReconfigId "
+                            << +addMod.condReconfigId
+                            << " without execution condition or reconfiguration with sync");
+                continue;
+            }
+            if (m_varConditionalReconfig.size() >= NrRrcSap::MAX_NROF_COND_CELLS)
+            {
+                NS_LOG_WARN("Ignoring condReconfigId " << +addMod.condReconfigId
+                                                       << ": VarConditionalReconfig is full");
+                continue;
+            }
+            CondReconfigEntry entry;
+            entry.condExecutionCond = addMod.condExecutionCond;
+            entry.condRrcReconfig = addMod.condRrcReconfig;
+            m_varConditionalReconfig[addMod.condReconfigId] = entry;
+        }
+        NS_LOG_INFO("IMSI " << m_imsi << " stored condReconfigId " << +addMod.condReconfigId
+                            << " for cell "
+                            << m_varConditionalReconfig[addMod.condReconfigId]
+                                   .condRrcReconfig->mobilityControlInfo.targetPhysCellId);
+    }
+}
+
+void
+NrUeRrc::ClearVarConditionalReconfig()
+{
+    NS_LOG_FUNCTION(this);
+    m_varConditionalReconfig.clear();
+}
+
+std::vector<uint16_t>
+NrUeRrc::GetCondReconfigCandidateCells() const
+{
+    std::vector<uint16_t> cells;
+    for (const auto& [condReconfigId, entry] : m_varConditionalReconfig)
+    {
+        cells.push_back(entry.condRrcReconfig->mobilityControlInfo.targetPhysCellId);
+    }
+    return cells;
+}
+
+bool
+NrUeRrc::IsAttemptCondReconfigConfigured() const
+{
+    return m_attemptCondReconfig;
+}
+
+void
+NrUeRrc::ApplyLtmConfig(const NrRrcSap::LtmConfig& ltmConfig)
+{
+    NS_LOG_FUNCTION(this << ltmConfig.ltmCandidateToReleaseList.size()
+                         << ltmConfig.ltmCandidateToAddModList.size());
+    // TS 38.331 clause 5.3.5.18.2: LTM candidate configuration release
+    for (uint8_t ltmCandidateId : ltmConfig.ltmCandidateToReleaseList)
+    {
+        m_ltmCandidates.erase(ltmCandidateId);
+    }
+    // Clause 5.3.5.18.3: LTM candidate configuration addition/modification. The candidate
+    // configuration is stored, not applied.
+    for (const auto& candidate : ltmConfig.ltmCandidateToAddModList)
+    {
+        LtmCandidateEntry& entry = m_ltmCandidates[candidate.ltmCandidateId];
+        entry.pci = candidate.ltmCandidatePci;
+        if (candidate.ltmCandidateConfig)
+        {
+            entry.config = candidate.ltmCandidateConfig;
+        }
+        entry.haveNoResetId = candidate.haveLtmNoResetId;
+        entry.noResetId = candidate.ltmNoResetId;
+        NS_ABORT_MSG_IF(!entry.config || !entry.config->haveMobilityControlInfo,
+                        "LTM candidate " << +candidate.ltmCandidateId
+                                         << " without a reconfiguration with sync");
+        NS_LOG_INFO("IMSI " << m_imsi << " stored the LTM candidate " << +candidate.ltmCandidateId
+                            << " for cell " << entry.pci);
+    }
+}
+
+void
+NrUeRrc::ReleaseLtmConfig()
+{
+    NS_LOG_FUNCTION(this);
+    // TS 38.331 clause 5.3.5.18.7
+    m_ltmCandidates.clear();
+}
+
+std::map<uint8_t, uint16_t>
+NrUeRrc::GetLtmCandidateCells() const
+{
+    std::map<uint8_t, uint16_t> cells;
+    for (const auto& [ltmCandidateId, entry] : m_ltmCandidates)
+    {
+        cells[ltmCandidateId] = entry.pci;
+    }
+    return cells;
+}
+
+std::set<uint8_t>
+NrUeRrc::GetDapsConfiguredDrbs() const
+{
+    return m_dapsConfiguredDrbs;
+}
+
+void
 NrUeRrc::MeasurementReportTriggering(uint8_t measId)
 {
     NS_LOG_FUNCTION(this << (uint16_t)measId);
@@ -2951,6 +3127,12 @@ NrUeRrc::MeasurementReportTriggering(uint8_t measId)
     auto reportConfigIt = m_varMeasConfig.reportConfigList.find(measIdIt->second.reportConfigId);
     NS_ASSERT(reportConfigIt != m_varMeasConfig.reportConfigList.end());
     NrRrcSap::ReportConfigEutra& reportConfigEutra = reportConfigIt->second.reportConfigEutra;
+    if (reportConfigEutra.condTriggerConfig)
+    {
+        // TS 38.331 clause 5.5.4.1: no measurement report for a condTriggerConfig. The event is
+        // the execution condition of a conditional reconfiguration (clause 5.3.5.13.4).
+        return;
+    }
 
     auto measObjectIt = m_varMeasConfig.measObjectList.find(measIdIt->second.measObjectId);
     NS_ASSERT(measObjectIt != m_varMeasConfig.measObjectList.end());
@@ -4241,6 +4423,11 @@ NrUeRrc::LeaveConnectedMode()
                          << GetPrimaryUlIndex() << ", primary DL " << GetPrimaryDlIndex());
     m_leaveConnectedMode = true;
     m_storedMeasValues.clear();
+    // TS 38.331 clause 5.3.11: the stored conditional reconfigurations are removed
+    m_attemptCondReconfig = false;
+    ClearVarConditionalReconfig();
+    // and so is ltm-Config, with every other radio resource
+    ReleaseLtmConfig();
     ResetRlfParams();
 
     for (auto measIdIt = m_varMeasConfig.measIdList.begin();

@@ -53,7 +53,7 @@ class NrHandoverMetricsGuardsBase : public TestCase
 
   protected:
     /**
-     * Build the scenario, attach the UE to gNB 0 and set up X2, up to (but not running) the
+     * Build the scenario, attach the UE to gNB 0 and set up Xn, up to (but not running) the
      * simulation. Devices and helper handles are stored as members so derived cases can connect
      * traces before calling Simulator::Run().
      *
@@ -173,7 +173,7 @@ NrHandoverMetricsGuardsBase::BuildScenario(double hysteresis, Time timeToTrigger
     // Attach the UE to gNB 0 at the start; the A3 algorithm handles the handover to gNB 1.
     m_nrHelper->AttachToGnb(m_ueDevices.Get(0), m_gnbDevices.Get(0));
 
-    m_nrHelper->AddX2Interface(gnbNodes);
+    m_nrHelper->AddXnInterface(gnbNodes);
 }
 
 /**

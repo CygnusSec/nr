@@ -162,7 +162,7 @@ NrUeManager::NrUeManager(Ptr<NrGnbRrc> rrc, uint16_t rnti, State s, uint8_t comp
       m_rrc(rrc),
       m_state(s),
       m_pendingRrcConnectionReconfiguration(false),
-      m_sourceX2apId(0),
+      m_sourceXnapId(0),
       m_sourceCellId(0),
       m_needPhyMacConfiguration(false),
       m_caSupportConfigured(false),
@@ -356,13 +356,34 @@ NrUeManager::~NrUeManager()
 }
 
 void
+NrUeManager::EraseXnuTeid(uint32_t gtpTeid)
+{
+    // Only an entry of this context: another context of the same UE may
+    // have taken it over since (see SetupDataRadioBearer()).
+    auto it = m_rrc->m_xnuTeidInfoMap.find(gtpTeid);
+    if (it != m_rrc->m_xnuTeidInfoMap.end() && it->second.rnti == m_rnti)
+    {
+        m_rrc->m_xnuTeidInfoMap.erase(it);
+    }
+}
+
+void
+NrUeManager::CancelHandoverPreparation()
+{
+    NS_LOG_FUNCTION(this);
+    NS_ASSERT(m_state == HANDOVER_PREPARATION);
+    SwitchToState(CONNECTED_NORMALLY);
+}
+
+void
 NrUeManager::DoDispose()
 {
+    m_handoverPreparationTimeout.Cancel();
     delete m_drbPdcpSapUser;
-    // delete eventual X2-U TEIDs
+    // delete eventual Xn-U TEIDs
     for (auto it = m_drbMap.begin(); it != m_drbMap.end(); ++it)
     {
-        m_rrc->m_x2uTeidInfoMap.erase(it->second->m_gtpTeid);
+        EraseXnuTeid(it->second->m_gtpTeid);
     }
 }
 
@@ -407,9 +428,9 @@ NrUeManager::GetTypeId()
 }
 
 void
-NrUeManager::SetSource(uint16_t sourceCellId, uint16_t sourceX2apId)
+NrUeManager::SetSource(uint16_t sourceCellId, uint16_t sourceXnapId)
 {
-    m_sourceX2apId = sourceX2apId;
+    m_sourceXnapId = sourceXnapId;
     m_sourceCellId = sourceCellId;
 }
 
@@ -417,6 +438,12 @@ uint16_t
 NrUeManager::GetSourceCellId() const
 {
     return m_sourceCellId;
+}
+
+uint16_t
+NrUeManager::GetSourceXnapId() const
+{
+    return m_sourceXnapId;
 }
 
 void
@@ -448,6 +475,9 @@ NrUeManager::SetupDataRadioBearer(NrQosFlow flow,
 {
     NS_LOG_FUNCTION(this << (uint32_t)m_rnti);
 
+    // The conditional handover candidates were prepared with the previous DRBs
+    CancelChoCandidates(NrEpcXnSap::ProcedureCancelled, true);
+
     Ptr<NrDataRadioBearerInfo> drbInfo = CreateObject<NrDataRadioBearerInfo>();
     uint8_t drbid = AddDataRadioBearerInfo(drbInfo);
     uint8_t lcid = nr::Drbid2Lcid(drbid);
@@ -465,13 +495,14 @@ NrUeManager::SetupDataRadioBearer(NrQosFlow flow,
 
     if (m_state == HANDOVER_JOINING)
     {
-        // setup TEIDs for receiving data eventually forwarded over X2-U
-        NrGnbRrc::X2uTeidInfo x2uTeidInfo;
-        x2uTeidInfo.rnti = m_rnti;
-        x2uTeidInfo.drbid = drbid;
-        auto ret = m_rrc->m_x2uTeidInfoMap.insert(
-            std::pair<uint32_t, NrGnbRrc::X2uTeidInfo>(gtpTeid, x2uTeidInfo));
-        NS_ASSERT_MSG(ret.second == true, "overwriting a pre-existing entry in m_x2uTeidInfoMap");
+        // setup TEIDs for receiving data eventually forwarded over Xn-U
+        NrGnbRrc::XnuTeidInfo xnuTeidInfo;
+        xnuTeidInfo.rnti = m_rnti;
+        xnuTeidInfo.drbid = drbid;
+        // A UE handed back to this cell before its previous context here is
+        // released (e.g. a quick return) keeps the TEID of its bearer: the
+        // joining context takes the entry over (see EraseXnuTeid()).
+        m_rrc->m_xnuTeidInfoMap[gtpTeid] = xnuTeidInfo;
     }
 
     TypeId rlcTypeId = m_rrc->GetRlcType(flow);
@@ -596,13 +627,15 @@ void
 NrUeManager::ReleaseDataRadioBearer(uint8_t drbid)
 {
     NS_LOG_FUNCTION(this << (uint32_t)m_rnti << (uint32_t)drbid);
+    // The conditional handover candidates were prepared with the previous DRBs
+    CancelChoCandidates(NrEpcXnSap::ProcedureCancelled, true);
     uint8_t lcid = nr::Drbid2Lcid(drbid);
     auto it = m_drbMap.find(drbid);
     NS_ASSERT_MSG(it != m_drbMap.end(),
                   "request to remove radio bearer with unknown drbid " << drbid);
 
-    // first delete eventual X2-U TEIDs
-    m_rrc->m_x2uTeidInfoMap.erase(it->second->m_gtpTeid);
+    // first delete eventual Xn-U TEIDs
+    EraseXnuTeid(it->second->m_gtpTeid);
 
     m_drbMap.erase(it);
     std::vector<uint8_t> ccToRelease =
@@ -632,6 +665,7 @@ NrUeManager::ReleaseDataRadioBearer(uint8_t drbid)
     // ToDo: Resend in any case this configuration
     // needs to be initialized
     msg.haveNonCriticalExtension = false;
+    AddConditionalReconfiguration(msg);
     // RRC Connection Reconfiguration towards UE
     m_rrc->m_rrcSapUser->SendRrcConnectionReconfiguration(m_rnti, msg);
 }
@@ -695,6 +729,8 @@ NrUeManager::ScheduleRrcConnectionReconfiguration()
     case CONNECTED_NORMALLY: {
         m_pendingRrcConnectionReconfiguration = false;
         NrRrcSap::RrcConnectionReconfiguration msg = BuildRrcConnectionReconfiguration();
+        AddConditionalReconfiguration(msg);
+        AddLtmConfig(msg);
         m_rrc->m_rrcSapUser->SendRrcConnectionReconfiguration(m_rnti, msg);
         RecordDataRadioBearersToBeStarted();
         SwitchToState(CONNECTION_RECONFIGURATION);
@@ -708,6 +744,354 @@ NrUeManager::ScheduleRrcConnectionReconfiguration()
 }
 
 void
+NrUeManager::ConfigureLtm()
+{
+    NS_LOG_FUNCTION(this << m_rnti);
+    if (!m_rrc->m_enableLtm || m_state != CONNECTED_NORMALLY)
+    {
+        return;
+    }
+    if (m_ltmCandidates.empty())
+    {
+        const uint16_t servingCellId = m_rrc->ComponentCarrierToCellId(m_componentCarrierId);
+        for (const auto& [candidateId, cellId] : m_rrc->GetLtmCandidateCellsOf(m_imsi))
+        {
+            // The UE needs no candidate configuration of the cell that serves it
+            if (cellId != servingCellId)
+            {
+                m_ltmCandidates[candidateId].cellId = cellId;
+            }
+        }
+        if (m_ltmCandidates.empty())
+        {
+            return;
+        }
+    }
+    const std::set<uint8_t> drbIds = GetDrbIds();
+    const bool anyPrepared =
+        std::any_of(m_ltmCandidates.begin(), m_ltmCandidates.end(), [](const auto& c) {
+            return c.second.state != LtmCandidate::NOT_PREPARED;
+        });
+    if (anyPrepared && drbIds != m_ltmPreparedDrbs)
+    {
+        // The candidate configurations have to hold the radio bearers of the UE (TS 38.331
+        // clause 5.3.5.18.6, NOTE 00): they are prepared again
+        ReleaseLtmCandidates();
+    }
+    m_ltmPreparedDrbs = drbIds;
+
+    for (auto& [candidateId, candidate] : m_ltmCandidates)
+    {
+        if (candidate.state != LtmCandidate::NOT_PREPARED)
+        {
+            continue;
+        }
+        if (m_rrc->m_xnNeighbourCellIds.count(candidate.cellId) == 0)
+        {
+            NS_LOG_WARN("No Xn interface to cell " << candidate.cellId
+                                                   << ": it cannot be an LTM candidate");
+            continue;
+        }
+        if (candidate.prepAttempts >= 3)
+        {
+            continue;
+        }
+        candidate.prepAttempts++;
+        NrEpcXnSapProvider::HandoverRequestParams params = BuildHandoverRequest(candidate.cellId);
+        params.haveLtmInformation = true;
+        for (const auto& [id, other] : m_ltmCandidates)
+        {
+            params.ltmConfigIdMapping.emplace_back(id, other.cellId);
+        }
+        NS_LOG_INFO("LTM: preparing candidate " << +candidateId << " in cell " << candidate.cellId
+                                                << " for RNTI " << m_rnti);
+        candidate.state = LtmCandidate::PREPARING;
+        candidate.prepTimeout = Simulator::Schedule(m_rrc->m_handoverPreparationTimeoutDuration,
+                                                    &NrGnbRrc::LtmPreparationTimeout,
+                                                    m_rrc,
+                                                    m_rnti,
+                                                    candidateId);
+        m_rrc->m_xnSapProvider->SendHandoverRequest(params);
+    }
+    LtmPreparationDone();
+}
+
+void
+NrUeManager::RecvLtmHandoverRequestAck(NrEpcXnSapUser::HandoverRequestAckParams params)
+{
+    NS_LOG_FUNCTION(this << params.targetCellId);
+    auto it = std::find_if(m_ltmCandidates.begin(), m_ltmCandidates.end(), [&params](auto& c) {
+        return c.second.cellId == params.targetCellId && c.second.state == LtmCandidate::PREPARING;
+    });
+    std::set<uint8_t> admittedDrbs;
+    for (const auto& bearer : params.admittedBearers)
+    {
+        admittedDrbs.insert(nr::Qfi2Drbid(bearer.erabId));
+    }
+    if (it == m_ltmCandidates.end() || admittedDrbs != GetDrbIds())
+    {
+        // The answer to a preparation that was given up, or made for other radio bearers
+        // than the UE has now: the context that the cell prepared is released
+        NS_LOG_INFO("LTM: releasing the stale candidate of cell " << params.targetCellId);
+        NrEpcXnSap::HandoverCancelParams msg = BuildHoCancelMsg();
+        msg.newGnbUeXnapId = params.newGnbUeXnapId;
+        msg.targetCellId = params.targetCellId;
+        msg.cause = NrEpcXnSap::ProcedureCancelled;
+        m_rrc->m_xnSapProvider->SendHandoverCancel(msg);
+        return;
+    }
+    LtmCandidate& candidate = it->second;
+    candidate.prepTimeout.Cancel();
+    candidate.targetXnapId = params.newGnbUeXnapId;
+    candidate.cfraPreambleId = params.ltmCfraPreambleId;
+    candidate.config = std::make_shared<const NrRrcSap::RrcConnectionReconfiguration>(
+        m_rrc->m_rrcSapUser->DecodeHandoverCommand(params.rrcContext));
+    NS_ASSERT(candidate.config->haveMobilityControlInfo);
+    candidate.state = LtmCandidate::PREPARED;
+    NS_LOG_INFO("LTM: candidate " << +it->first << " in cell " << candidate.cellId
+                                  << " prepared for RNTI " << m_rnti << ", C-RNTI "
+                                  << candidate.targetXnapId);
+    LtmPreparationDone();
+}
+
+void
+NrUeManager::LtmPreparationTimeout(uint8_t candidateId)
+{
+    NS_LOG_FUNCTION(this << +candidateId);
+    auto it = m_ltmCandidates.find(candidateId);
+    if (it == m_ltmCandidates.end() || it->second.state != LtmCandidate::PREPARING)
+    {
+        return;
+    }
+    NS_LOG_INFO("LTM: no answer from the candidate cell " << it->second.cellId);
+    // The Target NG-RAN node UE XnAP ID is not known (0 here)
+    NrEpcXnSap::HandoverCancelParams msg = BuildHoCancelMsg();
+    msg.newGnbUeXnapId = 0;
+    msg.targetCellId = it->second.cellId;
+    msg.cause = NrEpcXnSap::TXnRelocPrepExpiry;
+    m_rrc->m_xnSapProvider->SendHandoverCancel(msg);
+    it->second.state = LtmCandidate::NOT_PREPARED;
+    if (!m_ltmRetryEvent.IsPending())
+    {
+        m_ltmRetryEvent = Simulator::Schedule(m_rrc->m_ltmPreparationRetry,
+                                              &NrGnbRrc::ConfigureLtm,
+                                              m_rrc,
+                                              m_rnti);
+    }
+    LtmPreparationDone();
+}
+
+void
+NrUeManager::LtmPreparationDone()
+{
+    NS_LOG_FUNCTION(this);
+    bool anyPrepared = false;
+    for (const auto& [candidateId, candidate] : m_ltmCandidates)
+    {
+        if (candidate.state == LtmCandidate::PREPARING)
+        {
+            return;
+        }
+        anyPrepared = anyPrepared || candidate.state == LtmCandidate::PREPARED;
+    }
+    if (!anyPrepared)
+    {
+        return;
+    }
+    // TS 38.300 clause 9.2.3.5.2, step 2
+    if (m_state == CONNECTED_NORMALLY || m_state == CONNECTION_RECONFIGURATION)
+    {
+        ScheduleRrcConnectionReconfiguration();
+    }
+    else
+    {
+        m_pendingRrcConnectionReconfiguration = true;
+    }
+}
+
+void
+NrUeManager::AddLtmConfig(NrRrcSap::RrcConnectionReconfiguration& msg)
+{
+    NS_LOG_FUNCTION(this);
+    if (!m_rrc->m_enableLtm || GetDrbIds() != m_ltmPreparedDrbs)
+    {
+        return;
+    }
+    NrRrcSap::LtmConfig ltmConfig;
+    // Every cell of the model has its own RLC entities (it stands for a gNB-DU), so each
+    // candidate has its own ltm-NoResetID. The serving cell, which is not a candidate, takes
+    // the value that no candidate has.
+    ltmConfig.haveLtmServingCellNoResetId = true;
+    ltmConfig.ltmServingCellNoResetId = NrRrcSap::MAX_NROF_LTM_CONFIGS + 1;
+    for (auto& [candidateId, candidate] : m_ltmCandidates)
+    {
+        if (candidate.state == LtmCandidate::PREPARING)
+        {
+            return;
+        }
+        if (candidate.state != LtmCandidate::PREPARED)
+        {
+            continue;
+        }
+        NrRrcSap::LtmCandidate entry;
+        entry.ltmCandidateId = candidateId + 1;
+        entry.ltmCandidatePci = candidate.cellId;
+        entry.ltmCandidateConfig = candidate.config;
+        entry.haveLtmNoResetId = true;
+        entry.ltmNoResetId = candidateId + 1;
+        ltmConfig.ltmCandidateToAddModList.push_back(entry);
+    }
+    if (ltmConfig.ltmCandidateToAddModList.empty())
+    {
+        return;
+    }
+    for (auto& [candidateId, candidate] : m_ltmCandidates)
+    {
+        if (candidate.state == LtmCandidate::PREPARED)
+        {
+            NS_LOG_INFO("LTM: configuring candidate "
+                        << +candidateId << " (cell " << candidate.cellId << ") in RNTI " << m_rnti);
+            candidate.state = LtmCandidate::CONFIGURED;
+        }
+    }
+    msg.haveLtmConfig = true;
+    msg.ltmConfig = ltmConfig;
+    m_rrc->m_ltmCandidateConfiguredTrace(m_imsi,
+                                         m_rrc->ComponentCarrierToCellId(m_componentCarrierId),
+                                         m_rnti,
+                                         ltmConfig.ltmCandidateToAddModList.size());
+}
+
+void
+NrUeManager::ReleaseLtmCandidates()
+{
+    NS_LOG_FUNCTION(this);
+    m_ltmRetryEvent.Cancel();
+    for (auto& [candidateId, candidate] : m_ltmCandidates)
+    {
+        candidate.prepTimeout.Cancel();
+        if (candidate.state != LtmCandidate::NOT_PREPARED)
+        {
+            NS_LOG_INFO("LTM: releasing candidate " << +candidateId << " in cell "
+                                                    << candidate.cellId);
+            NrEpcXnSap::HandoverCancelParams msg = BuildHoCancelMsg();
+            // The UE XnAP ID that the cell allocated is not known before its acknowledgement
+            msg.newGnbUeXnapId =
+                candidate.state == LtmCandidate::PREPARING ? 0 : candidate.targetXnapId;
+            msg.targetCellId = candidate.cellId;
+            msg.cause = NrEpcXnSap::ProcedureCancelled;
+            m_rrc->m_xnSapProvider->SendHandoverCancel(msg);
+        }
+        candidate.state = LtmCandidate::NOT_PREPARED;
+        candidate.targetXnapId = 0;
+    }
+}
+
+void
+NrUeManager::SetLtmTarget()
+{
+    NS_LOG_FUNCTION(this);
+    NS_ASSERT_MSG(m_state == HANDOVER_JOINING, "unexpected state " << ToString(m_state));
+    m_ltmTarget = true;
+}
+
+bool
+NrUeManager::IsLtmTarget() const
+{
+    return m_ltmTarget;
+}
+
+std::map<uint8_t, std::pair<uint16_t, bool>>
+NrUeManager::GetLtmCandidateCells() const
+{
+    std::map<uint8_t, std::pair<uint16_t, bool>> cells;
+    for (const auto& [candidateId, candidate] : m_ltmCandidates)
+    {
+        cells[candidateId] = {candidate.cellId, candidate.state == LtmCandidate::CONFIGURED};
+    }
+    return cells;
+}
+
+std::set<uint8_t>
+NrUeManager::GetDrbIds() const
+{
+    std::set<uint8_t> drbIds;
+    for (const auto& [drbId, drbInfo] : m_drbMap)
+    {
+        drbIds.insert(drbId);
+    }
+    return drbIds;
+}
+
+void
+NrUeManager::SetDapsBearers(const std::set<uint8_t>& drbIds)
+{
+    NS_LOG_FUNCTION(this << drbIds.size());
+    m_dapsDrbs = drbIds;
+}
+
+std::set<uint8_t>
+NrUeManager::GetDapsBearers() const
+{
+    return m_dapsDrbs;
+}
+
+NrEpcXnSapProvider::HandoverRequestParams
+NrUeManager::BuildHandoverRequest(uint16_t cellId)
+{
+    NS_LOG_FUNCTION(this << cellId);
+    auto sourceComponentCarrier =
+        DynamicCast<BandwidthPartGnb>(m_rrc->m_componentCarrierPhyConf.at(m_componentCarrierId));
+    NS_ASSERT(cellId != sourceComponentCarrier->GetCellId());
+
+    NrEpcXnSapProvider::HandoverRequestParams params;
+    params.oldGnbUeXnapId = m_rnti;
+    params.cause = NrEpcXnSapProvider::HandoverDesirableForRadioReason;
+    params.sourceCellId = m_rrc->ComponentCarrierToCellId(m_componentCarrierId);
+    params.targetCellId = cellId;
+    params.mmeUeS1apId = m_imsi;
+    params.ueAggregateMaxBitRateDownlink = 200 * 1000;
+    params.ueAggregateMaxBitRateUplink = 100 * 1000;
+    params.bearers = GetErabList();
+
+    NrRrcSap::HandoverPreparationInfo hpi;
+    hpi.asConfig.sourceUeIdentity = m_rnti;
+    hpi.asConfig.sourceDlCarrierFreq = sourceComponentCarrier->GetArfcn();
+    hpi.asConfig.sourceMeasConfig = m_rrc->m_ueMeasConfig;
+    hpi.asConfig.sourceRadioResourceConfig = GetRadioResourceConfigForHandoverPreparationInfo();
+    hpi.asConfig.sourceMasterInformationBlock.numerology =
+        sourceComponentCarrier->GetPhy()->GetNumerology();
+    hpi.asConfig.sourceMasterInformationBlock.dlBandwidth =
+        sourceComponentCarrier->GetDlBandwidth();
+    hpi.asConfig.sourceMasterInformationBlock.systemFrameNumber = 0;
+    hpi.asConfig.sourceSystemInformationBlockType1.cellAccessRelatedInfo.plmnIdentityInfo
+        .plmnIdentity =
+        m_rrc->m_sib1.at(m_componentCarrierId).cellAccessRelatedInfo.plmnIdentityInfo.plmnIdentity;
+    hpi.asConfig.sourceSystemInformationBlockType1.cellAccessRelatedInfo.cellIdentity =
+        m_rrc->ComponentCarrierToCellId(m_componentCarrierId);
+    hpi.asConfig.sourceSystemInformationBlockType1.cellAccessRelatedInfo.csgIndication =
+        m_rrc->m_sib1.at(m_componentCarrierId).cellAccessRelatedInfo.csgIndication;
+    hpi.asConfig.sourceSystemInformationBlockType1.cellAccessRelatedInfo.csgIdentity =
+        m_rrc->m_sib1.at(m_componentCarrierId).cellAccessRelatedInfo.csgIdentity;
+    NrGnbCmacSapProvider::RachConfig rc =
+        m_rrc->m_cmacSapProvider.at(m_componentCarrierId)->GetRachConfig();
+    hpi.asConfig.sourceSystemInformationBlockType2.radioResourceConfigCommon.rachConfigCommon
+        .preambleInfo.numberOfRaPreambles = rc.numberOfRaPreambles;
+    hpi.asConfig.sourceSystemInformationBlockType2.radioResourceConfigCommon.rachConfigCommon
+        .raSupervisionInfo.preambleTransMax = rc.preambleTransMax;
+    hpi.asConfig.sourceSystemInformationBlockType2.radioResourceConfigCommon.rachConfigCommon
+        .raSupervisionInfo.raResponseWindowSize = rc.raResponseWindowSize;
+    hpi.asConfig.sourceSystemInformationBlockType2.radioResourceConfigCommon.rachConfigCommon
+        .txFailParam.connEstFailCount = rc.connEstFailCount;
+    hpi.asConfig.sourceSystemInformationBlockType2.freqInfo.ulCarrierFreq =
+        sourceComponentCarrier->GetArfcn();
+    hpi.asConfig.sourceSystemInformationBlockType2.freqInfo.ulBandwidth =
+        sourceComponentCarrier->GetUlBandwidth();
+    params.rrcContext = m_rrc->m_rrcSapUser->EncodeHandoverPreparationInformation(hpi);
+    return params;
+}
+
+void
 NrUeManager::PrepareHandover(uint16_t cellId)
 {
     NS_LOG_FUNCTION(this << cellId);
@@ -716,65 +1100,50 @@ NrUeManager::PrepareHandover(uint16_t cellId)
     case CONNECTED_NORMALLY: {
         m_targetCellId = cellId;
 
-        auto sourceComponentCarrier = DynamicCast<BandwidthPartGnb>(
-            m_rrc->m_componentCarrierPhyConf.at(m_componentCarrierId));
-        NS_ASSERT(m_targetCellId != sourceComponentCarrier->GetCellId());
+        // A handover command overrides the conditional handover configuration (TS 38.300
+        // clause 9.2.3.4.1): the candidates are released. Should the preparation fail, the UE
+        // stays and is told to remove them.
+        CancelChoCandidates(NrEpcXnSap::ProcedureCancelled, true);
+        if (!m_choPendingRemovals.empty())
+        {
+            m_pendingRrcConnectionReconfiguration = true;
+        }
+        // The LTM candidates were prepared for this serving cell. The target of the handover
+        // releases ltm-Config and configures its own (TS 38.300 clause 9.2.3.5.1).
+        ReleaseLtmCandidates();
 
-        // Inter-gNB aka X2 handover
-        NS_LOG_DEBUG("Inter-gNB handover (i.e., X2) for cellId " << cellId);
-        NrEpcX2SapProvider::HandoverRequestParams params;
-        params.oldGnbUeX2apId = m_rnti;
-        params.cause = NrEpcX2SapProvider::HandoverDesirableForRadioReason;
-        params.sourceCellId = m_rrc->ComponentCarrierToCellId(m_componentCarrierId);
-        params.targetCellId = cellId;
-        params.mmeUeS1apId = m_imsi;
-        params.ueAggregateMaxBitRateDownlink = 200 * 1000;
-        params.ueAggregateMaxBitRateUplink = 100 * 1000;
-        params.bearers = GetErabList();
+        // Inter-gNB aka Xn handover
+        NS_LOG_DEBUG("Inter-gNB handover (i.e., Xn) for cellId " << cellId);
+        NrEpcXnSapProvider::HandoverRequestParams params = BuildHandoverRequest(cellId);
+        m_dapsDrbs.clear();
+        if (m_rrc->m_dapsHandover)
+        {
+            // DAPS Request Information (TS 38.423 clause 9.2.1.33) for every DRB that has a
+            // PDCP entity (RLC AM or RLC UM)
+            for (auto& bearer : params.bearers)
+            {
+                auto drbIt = m_drbMap.find(nr::Qfi2Drbid(bearer.erabId));
+                bearer.dapsRequest = drbIt != m_drbMap.end() && drbIt->second->m_pdcp &&
+                                     m_rrc->m_dapsExcludedDrbs.count(drbIt->first) == 0;
+            }
+        }
 
-        NrRrcSap::HandoverPreparationInfo hpi;
-        hpi.asConfig.sourceUeIdentity = m_rnti;
-        hpi.asConfig.sourceDlCarrierFreq = sourceComponentCarrier->GetArfcn();
-        hpi.asConfig.sourceMeasConfig = m_rrc->m_ueMeasConfig;
-        hpi.asConfig.sourceRadioResourceConfig = GetRadioResourceConfigForHandoverPreparationInfo();
-        hpi.asConfig.sourceMasterInformationBlock.numerology =
-            sourceComponentCarrier->GetPhy()->GetNumerology();
-        hpi.asConfig.sourceMasterInformationBlock.dlBandwidth =
-            sourceComponentCarrier->GetDlBandwidth();
-        hpi.asConfig.sourceMasterInformationBlock.systemFrameNumber = 0;
-        hpi.asConfig.sourceSystemInformationBlockType1.cellAccessRelatedInfo.plmnIdentityInfo
-            .plmnIdentity = m_rrc->m_sib1.at(m_componentCarrierId)
-                                .cellAccessRelatedInfo.plmnIdentityInfo.plmnIdentity;
-        hpi.asConfig.sourceSystemInformationBlockType1.cellAccessRelatedInfo.cellIdentity =
-            m_rrc->ComponentCarrierToCellId(m_componentCarrierId);
-        hpi.asConfig.sourceSystemInformationBlockType1.cellAccessRelatedInfo.csgIndication =
-            m_rrc->m_sib1.at(m_componentCarrierId).cellAccessRelatedInfo.csgIndication;
-        hpi.asConfig.sourceSystemInformationBlockType1.cellAccessRelatedInfo.csgIdentity =
-            m_rrc->m_sib1.at(m_componentCarrierId).cellAccessRelatedInfo.csgIdentity;
-        NrGnbCmacSapProvider::RachConfig rc =
-            m_rrc->m_cmacSapProvider.at(m_componentCarrierId)->GetRachConfig();
-        hpi.asConfig.sourceSystemInformationBlockType2.radioResourceConfigCommon.rachConfigCommon
-            .preambleInfo.numberOfRaPreambles = rc.numberOfRaPreambles;
-        hpi.asConfig.sourceSystemInformationBlockType2.radioResourceConfigCommon.rachConfigCommon
-            .raSupervisionInfo.preambleTransMax = rc.preambleTransMax;
-        hpi.asConfig.sourceSystemInformationBlockType2.radioResourceConfigCommon.rachConfigCommon
-            .raSupervisionInfo.raResponseWindowSize = rc.raResponseWindowSize;
-        hpi.asConfig.sourceSystemInformationBlockType2.radioResourceConfigCommon.rachConfigCommon
-            .txFailParam.connEstFailCount = rc.connEstFailCount;
-        hpi.asConfig.sourceSystemInformationBlockType2.freqInfo.ulCarrierFreq =
-            sourceComponentCarrier->GetArfcn();
-        hpi.asConfig.sourceSystemInformationBlockType2.freqInfo.ulBandwidth =
-            sourceComponentCarrier->GetUlBandwidth();
-        params.rrcContext = m_rrc->m_rrcSapUser->EncodeHandoverPreparationInformation(hpi);
-
-        NS_LOG_LOGIC("oldGnbUeX2apId = " << params.oldGnbUeX2apId);
+        NS_LOG_LOGIC("oldGnbUeXnapId = " << params.oldGnbUeXnapId);
         NS_LOG_LOGIC("sourceCellId = " << params.sourceCellId);
         NS_LOG_LOGIC("targetCellId = " << params.targetCellId);
         NS_LOG_LOGIC("mmeUeS1apId = " << params.mmeUeS1apId);
         NS_LOG_LOGIC("rrcContext   = " << params.rrcContext);
 
-        m_rrc->m_x2SapProvider->SendHandoverRequest(params);
+        m_rrc->m_xnSapProvider->SendHandoverRequest(params);
         SwitchToState(HANDOVER_PREPARATION);
+        // TXnRELOCprep (TS 38.423 clause 9.5): without an answer of the target in time
+        // (a lost or late Xn message), the handover is cancelled and the
+        // UE stays here.
+        m_handoverPreparationTimeout =
+            Simulator::Schedule(m_rrc->m_handoverPreparationTimeoutDuration,
+                                &NrGnbRrc::HandoverPreparationTimeout,
+                                m_rrc,
+                                m_rnti);
     }
     break;
     case CONNECTION_SETUP:
@@ -791,7 +1160,7 @@ NrUeManager::PrepareHandover(uint16_t cellId)
                     << m_rnti << " is in CONNECTION_SETUP; deferring HO to cell=" << cellId
                     << " until CONNECTED_NORMALLY");
         m_pendingHandoverTargetCellId = cellId;
-        return; // do NOT fall through; no X2 message yet
+        return; // do NOT fall through; no Xn message yet
 
     case HANDOVER_PATH_SWITCH: // already handed-over UE
     case HANDOVER_LEAVING:     // concurrent HO in progress
@@ -808,9 +1177,26 @@ NrUeManager::PrepareHandover(uint16_t cellId)
 }
 
 void
-NrUeManager::RecvHandoverRequestAck(NrEpcX2SapUser::HandoverRequestAckParams params)
+NrUeManager::RecvHandoverRequestAck(NrEpcXnSapUser::HandoverRequestAckParams params)
 {
     NS_LOG_FUNCTION(this);
+    if (params.haveChoInformationAck)
+    {
+        RecvChoHandoverRequestAck(params);
+        return;
+    }
+    if (params.haveLtmInformation)
+    {
+        RecvLtmHandoverRequestAck(params);
+        return;
+    }
+    if (m_state != HANDOVER_PREPARATION)
+    {
+        // An answer after the preparation timed out: the handover is over.
+        NS_LOG_INFO("ignoring a late handover request ack in state " << ToString(m_state));
+        return;
+    }
+    m_handoverPreparationTimeout.Cancel();
 
     NS_ASSERT_MSG(params.notAdmittedBearers.empty(),
                   "not admission of some bearers upon handover is not supported");
@@ -850,12 +1236,22 @@ NrUeManager::RecvHandoverRequestAck(NrEpcX2SapUser::HandoverRequestAckParams par
                                 handoverCommand.mobilityControlInfo.targetPhysCellId);
 
     // Set the target cell ID and the RNTI so that handover cancel message can be sent if required
-    m_targetX2apId = params.newGnbUeX2apId;
+    m_targetXnapId = params.newGnbUeXnapId;
     m_targetCellId = params.targetCellId;
 
-    NrEpcX2SapProvider::SnStatusTransferParams sst;
-    sst.oldGnbUeX2apId = params.oldGnbUeX2apId;
-    sst.newGnbUeX2apId = params.newGnbUeX2apId;
+    // DAPS Response Information (TS 38.423 clause 9.2.1.34): the DRBs the target accepted
+    m_dapsDrbs.clear();
+    for (const auto& bearer : params.admittedBearers)
+    {
+        if (bearer.dapsAccepted)
+        {
+            m_dapsDrbs.insert(nr::Qfi2Drbid(bearer.erabId));
+        }
+    }
+
+    NrEpcXnSapProvider::SnStatusTransferParams sst;
+    sst.oldGnbUeXnapId = params.oldGnbUeXnapId;
+    sst.newGnbUeXnapId = params.newGnbUeXnapId;
     sst.sourceCellId = params.sourceCellId;
     sst.targetCellId = params.targetCellId;
     for (auto drbIt = m_drbMap.begin(); drbIt != m_drbMap.end(); ++drbIt)
@@ -864,18 +1260,342 @@ NrUeManager::RecvHandoverRequestAck(NrEpcX2SapUser::HandoverRequestAckParams par
         if (drbIt->second->m_rlc->GetObject<NrRlcAm>())
         {
             NrPdcp::Status status = drbIt->second->m_pdcp->GetStatus();
-            NrEpcX2Sap::ErabsSubjectToStatusTransferItem i;
+            NrEpcXnSap::ErabsSubjectToStatusTransferItem i;
             i.erabId = drbIt->second->m_qosFlowIdentity;
             i.dlPdcpSn = status.txSn;
             i.ulPdcpSn = status.rxSn;
             sst.erabsSubjectToStatusTransferList.push_back(i);
         }
     }
-    m_rrc->m_x2SapProvider->SendSnStatusTransfer(sst);
+    m_rrc->m_xnSapProvider->SendSnStatusTransfer(sst);
     m_handoverLeavingTimeout = Simulator::Schedule(m_rrc->m_handoverLeavingTimeoutDuration,
                                                    &NrGnbRrc::HandoverLeavingTimeout,
                                                    m_rrc,
                                                    m_rnti);
+}
+
+void
+NrUeManager::PrepareConditionalHandover(uint16_t cellId,
+                                        const std::vector<std::vector<uint8_t>>& condMeasIds,
+                                        bool attemptCondReconfig,
+                                        uint8_t maxCandidates)
+{
+    NS_LOG_FUNCTION(this << cellId << +maxCandidates);
+    if (m_state != CONNECTED_NORMALLY)
+    {
+        NS_LOG_LOGIC("No conditional handover preparation for RNTI " << m_rnti << " in state "
+                                                                     << ToString(m_state));
+        return;
+    }
+    if (m_choCandidates.count(cellId) > 0 ||
+        m_choCandidates.size() >=
+            std::min<std::size_t>(maxCandidates, NrRrcSap::MAX_NROF_COND_CELLS))
+    {
+        return;
+    }
+    auto retryIt = m_choRetryNotBefore.find(cellId);
+    if (retryIt != m_choRetryNotBefore.end() && Simulator::Now() < retryIt->second)
+    {
+        return;
+    }
+    NS_ABORT_MSG_IF(condMeasIds.empty() || condMeasIds.size() > 2,
+                    "the execution condition of a conditional handover has one or two events");
+
+    ChoCandidate candidate;
+    candidate.condMeasIds = condMeasIds;
+    // The smallest condReconfigId that is neither in use nor waiting to be removed at the UE
+    for (uint8_t id = 1; id <= NrRrcSap::MAX_NROF_COND_CELLS && candidate.condReconfigId == 0; id++)
+    {
+        const bool inUse =
+            std::any_of(m_choCandidates.begin(), m_choCandidates.end(), [id](const auto& c) {
+                return c.second.condReconfigId == id;
+            });
+        const bool pendingRemoval =
+            std::find(m_choPendingRemovals.begin(), m_choPendingRemovals.end(), id) !=
+            m_choPendingRemovals.end();
+        if (!inUse && !pendingRemoval)
+        {
+            candidate.condReconfigId = id;
+        }
+    }
+    if (candidate.condReconfigId == 0)
+    {
+        return;
+    }
+
+    // TS 38.300 clause 9.2.3.4.2, step 3: one HANDOVER REQUEST per candidate cell. A candidate
+    // cannot be configured with DAPS (NOTE 1a), so no DAPS Request Information is included.
+    NrEpcXnSapProvider::HandoverRequestParams params = BuildHandoverRequest(cellId);
+    params.haveChoInformationRequest = true;
+    params.choTrigger = NrEpcXnSap::ChoInitiation;
+    NS_LOG_INFO("CHO: requesting candidate cell " << cellId << " for RNTI " << m_rnti
+                                                  << ", condReconfigId "
+                                                  << +candidate.condReconfigId);
+    m_choAttemptCondReconfig = attemptCondReconfig;
+    candidate.prepTimeout = Simulator::Schedule(m_rrc->m_handoverPreparationTimeoutDuration,
+                                                &NrGnbRrc::ChoPreparationTimeout,
+                                                m_rrc,
+                                                m_rnti,
+                                                cellId);
+    m_choCandidates[cellId] = candidate;
+    m_rrc->m_xnSapProvider->SendHandoverRequest(params);
+    m_rrc->m_choPreparationTrace(m_imsi,
+                                 m_rrc->ComponentCarrierToCellId(m_componentCarrierId),
+                                 m_rnti,
+                                 cellId);
+}
+
+void
+NrUeManager::RecvChoHandoverRequestAck(NrEpcXnSapUser::HandoverRequestAckParams params)
+{
+    // The candidate is the Requested Target Cell ID of the Conditional Handover Information
+    // Acknowledge IE (TS 38.423 clause 9.1.1.2)
+    const uint16_t cellId = params.choRequestedTargetCellId;
+    NS_LOG_FUNCTION(this << cellId);
+    auto it = m_choCandidates.find(cellId);
+    if (it == m_choCandidates.end() || it->second.state != ChoCandidate::PREPARING)
+    {
+        // TS 38.423 clause 8.2.1.3: the preparation was cancelled meanwhile
+        NS_LOG_INFO("Ignoring HANDOVER REQUEST ACKNOWLEDGE of cell "
+                    << cellId << ": not a conditional handover candidate in "
+                    << "preparation");
+        return;
+    }
+    ChoCandidate& candidate = it->second;
+    candidate.prepTimeout.Cancel();
+
+    if (!params.notAdmittedBearers.empty() || params.admittedBearers.size() != m_drbMap.size())
+    {
+        // Partial admission is not supported: the candidate is given up
+        NS_LOG_INFO("CHO: candidate cell " << cellId << " did not admit every DRB of RNTI "
+                                           << m_rnti);
+        NrEpcXnSap::HandoverCancelParams cancel = BuildHoCancelMsg();
+        cancel.newGnbUeXnapId = params.newGnbUeXnapId;
+        cancel.targetCellId = cellId;
+        cancel.cause = NrEpcXnSap::ProcedureCancelled;
+        m_rrc->m_xnSapProvider->SendHandoverCancel(cancel);
+        m_choRetryNotBefore[cellId] = Simulator::Now() + Seconds(1);
+        m_choCandidates.erase(it);
+        return;
+    }
+
+    // As for a handover command, the container of the candidate is decoded here and encoded
+    // again within the conditional reconfiguration, so that both the ideal and the real RRC
+    // protocol are supported
+    NrRrcSap::RrcConnectionReconfiguration condRrcReconfig =
+        m_rrc->m_rrcSapUser->DecodeHandoverCommand(params.rrcContext);
+    NS_ASSERT(condRrcReconfig.haveMobilityControlInfo);
+
+    // condExecutionCond: for each conditional event, the measurement identity that links its
+    // report configuration to the measurement object of the candidate's frequency
+    candidate.condExecutionCond.clear();
+    const uint32_t candidateArfcn = condRrcReconfig.mobilityControlInfo.carrierFreq.dlCarrierFreq;
+    for (const auto& eventMeasIds : candidate.condMeasIds)
+    {
+        NS_ASSERT_MSG(!eventMeasIds.empty(), "conditional event without measurement identity");
+        uint8_t selected = eventMeasIds.front();
+        for (uint8_t measId : eventMeasIds)
+        {
+            for (const auto& measIdToAddMod : m_rrc->m_ueMeasConfig.measIdToAddModList)
+            {
+                if (measIdToAddMod.measId != measId)
+                {
+                    continue;
+                }
+                for (const auto& measObject : m_rrc->m_ueMeasConfig.measObjectToAddModList)
+                {
+                    if (measObject.measObjectId == measIdToAddMod.measObjectId &&
+                        measObject.measObjectEutra.carrierFreq == candidateArfcn)
+                    {
+                        selected = measId;
+                    }
+                }
+            }
+        }
+        candidate.condExecutionCond.push_back(selected);
+    }
+    candidate.condRrcReconfig =
+        std::make_shared<const NrRrcSap::RrcConnectionReconfiguration>(condRrcReconfig);
+    candidate.targetXnapId = params.newGnbUeXnapId;
+    candidate.state = ChoCandidate::PREPARED;
+    NS_LOG_INFO("CHO: candidate cell " << cellId << " prepared for RNTI " << m_rnti);
+
+    // TS 38.300 clause 9.2.3.4.2, step 6
+    if (m_state == CONNECTED_NORMALLY || m_state == CONNECTION_RECONFIGURATION)
+    {
+        ScheduleRrcConnectionReconfiguration();
+    }
+    else
+    {
+        m_pendingRrcConnectionReconfiguration = true;
+    }
+}
+
+void
+NrUeManager::AddConditionalReconfiguration(NrRrcSap::RrcConnectionReconfiguration& msg)
+{
+    NS_LOG_FUNCTION(this);
+    NrRrcSap::ConditionalReconfiguration cr;
+    cr.attemptCondReconfig = m_choAttemptCondReconfig;
+    cr.condReconfigToRemoveList = m_choPendingRemovals;
+    m_choPendingRemovals.clear();
+    for (auto& [cellId, candidate] : m_choCandidates)
+    {
+        if (candidate.state != ChoCandidate::PREPARED)
+        {
+            continue;
+        }
+        NrRrcSap::CondReconfigToAddMod entry;
+        entry.condReconfigId = candidate.condReconfigId;
+        entry.condExecutionCond = candidate.condExecutionCond;
+        entry.condRrcReconfig = candidate.condRrcReconfig;
+        cr.condReconfigToAddModList.push_back(entry);
+        candidate.state = ChoCandidate::CONFIGURED;
+        NS_LOG_INFO("CHO: configuring candidate cell " << cellId << " in RNTI " << m_rnti);
+        m_rrc->m_choConfiguredTrace(m_imsi,
+                                    m_rrc->ComponentCarrierToCellId(m_componentCarrierId),
+                                    m_rnti,
+                                    cellId);
+    }
+    if (!cr.condReconfigToRemoveList.empty() || !cr.condReconfigToAddModList.empty())
+    {
+        msg.haveConditionalReconfiguration = true;
+        msg.conditionalReconfiguration = cr;
+    }
+}
+
+void
+NrUeManager::ChoPreparationTimeout(uint16_t cellId)
+{
+    NS_LOG_FUNCTION(this << cellId);
+    auto it = m_choCandidates.find(cellId);
+    if (it == m_choCandidates.end() || it->second.state != ChoCandidate::PREPARING)
+    {
+        return;
+    }
+    NS_LOG_INFO("The preparation timed out for the CHO candidate cell " << cellId << " of RNTI "
+                                                                        << m_rnti);
+    // TS 38.423 clause 8.2.1.3. The Target NG-RAN node UE XnAP ID is not known (0 here).
+    NrEpcXnSap::HandoverCancelParams cancel = BuildHoCancelMsg();
+    cancel.newGnbUeXnapId = 0;
+    cancel.targetCellId = cellId;
+    cancel.cause = NrEpcXnSap::TXnRelocPrepExpiry;
+    m_rrc->m_xnSapProvider->SendHandoverCancel(cancel);
+    m_choRetryNotBefore[cellId] = Simulator::Now() + Seconds(1);
+    m_choCandidates.erase(it);
+    m_rrc->m_choCandidateCancelTrace(m_imsi,
+                                     m_rrc->ComponentCarrierToCellId(m_componentCarrierId),
+                                     m_rnti,
+                                     cellId);
+}
+
+void
+NrUeManager::CancelChoCandidates(uint16_t cause, bool notifyUe)
+{
+    NS_LOG_FUNCTION(this << cause << notifyUe);
+    for (auto& [cellId, candidate] : m_choCandidates)
+    {
+        NS_LOG_INFO("CHO: cancelling candidate cell " << cellId << " of RNTI " << m_rnti);
+        candidate.prepTimeout.Cancel();
+        NrEpcXnSap::HandoverCancelParams cancel = BuildHoCancelMsg();
+        cancel.newGnbUeXnapId = candidate.targetXnapId;
+        cancel.targetCellId = cellId;
+        cancel.cause = cause;
+        m_rrc->m_xnSapProvider->SendHandoverCancel(cancel);
+        if (candidate.state == ChoCandidate::CONFIGURED && notifyUe)
+        {
+            // The UE may execute the candidate before it is told to remove it
+            m_choPendingRemovals.push_back(candidate.condReconfigId);
+        }
+        m_rrc->m_choCandidateCancelTrace(m_imsi,
+                                         m_rrc->ComponentCarrierToCellId(m_componentCarrierId),
+                                         m_rnti,
+                                         cellId);
+    }
+    m_choCandidates.clear();
+}
+
+void
+NrUeManager::RecvConditionalHandoverCancel(NrEpcXnSapUser::ConditionalHandoverCancelParams params)
+{
+    NS_LOG_FUNCTION(this << params.targetCellId);
+    // The model prepares one candidate cell per UE-associated signalling connection, so the
+    // connection identifies the candidate; a Candidate Cells To Be Cancelled List that does
+    // not name it concerns no candidate of this UE (TS 38.423 clause 8.2.9.4).
+    const auto& cells = params.candidateCellsToCancel;
+    auto it = m_choCandidates.begin();
+    for (; it != m_choCandidates.end(); ++it)
+    {
+        const bool named = cells.empty()
+                               ? it->first == params.targetCellId
+                               : std::find(cells.begin(), cells.end(), it->first) != cells.end();
+        if (named && it->second.state != ChoCandidate::PREPARING &&
+            it->second.targetXnapId == params.newGnbUeXnapId)
+        {
+            break;
+        }
+    }
+    if (it == m_choCandidates.end())
+    {
+        NS_LOG_INFO("Ignoring CONDITIONAL HANDOVER CANCEL: no matching candidate");
+        return;
+    }
+    const uint16_t cellId = it->first;
+    NS_LOG_INFO("CHO: candidate cell " << cellId << " of RNTI " << m_rnti
+                                       << " cancelled by the target, cause " << params.cause);
+    const bool configured = it->second.state == ChoCandidate::CONFIGURED;
+    if (configured)
+    {
+        m_choPendingRemovals.push_back(it->second.condReconfigId);
+    }
+    m_choCandidates.erase(it);
+    m_rrc->m_choCandidateCancelTrace(m_imsi,
+                                     m_rrc->ComponentCarrierToCellId(m_componentCarrierId),
+                                     m_rnti,
+                                     cellId);
+    if (configured)
+    {
+        if (m_state == CONNECTED_NORMALLY || m_state == CONNECTION_RECONFIGURATION)
+        {
+            ScheduleRrcConnectionReconfiguration();
+        }
+        else
+        {
+            m_pendingRrcConnectionReconfiguration = true;
+        }
+    }
+}
+
+std::vector<uint16_t>
+NrUeManager::GetChoCandidateCells() const
+{
+    std::vector<uint16_t> cells;
+    for (const auto& [cellId, candidate] : m_choCandidates)
+    {
+        cells.push_back(cellId);
+    }
+    return cells;
+}
+
+void
+NrUeManager::SetChoTarget()
+{
+    NS_LOG_FUNCTION(this);
+    NS_ASSERT_MSG(m_state == HANDOVER_JOINING, "unexpected state " << ToString(m_state));
+    m_choTarget = true;
+    if (m_rrc->m_choCandidateValidity.IsStrictlyPositive())
+    {
+        m_choValidityTimeout = Simulator::Schedule(m_rrc->m_choCandidateValidity,
+                                                   &NrGnbRrc::ChoValidityTimeout,
+                                                   m_rrc,
+                                                   m_rnti);
+    }
+}
+
+bool
+NrUeManager::IsChoTarget() const
+{
+    return m_choTarget;
 }
 
 NrRrcSap::RadioResourceConfigDedicated
@@ -1022,14 +1742,14 @@ NrUeManager::SendData(uint8_t qfi, Ptr<Packet> p)
     break;
 
     case HANDOVER_LEAVING: {
-        NS_LOG_INFO("forwarding data to target gNB over X2-U");
+        NS_LOG_INFO("forwarding data to target gNB over Xn-U");
         uint8_t drbid = nr::Qfi2Drbid(qfi);
-        NrEpcX2Sap::UeDataParams params;
+        NrEpcXnSap::UeDataParams params;
         params.sourceCellId = m_rrc->ComponentCarrierToCellId(m_componentCarrierId);
         params.targetCellId = m_targetCellId;
         params.gtpTeid = GetDataRadioBearerInfo(drbid)->m_gtpTeid;
         params.ueData = p;
-        m_rrc->m_x2SapProvider->SendUeData(params);
+        m_rrc->m_xnSapProvider->SendUeData(params);
     }
     break;
 
@@ -1039,14 +1759,14 @@ NrUeManager::SendData(uint8_t qfi, Ptr<Packet> p)
     }
 }
 
-std::vector<NrEpcX2Sap::ErabToBeSetupItem>
+std::vector<NrEpcXnSap::ErabToBeSetupItem>
 NrUeManager::GetErabList()
 {
     NS_LOG_FUNCTION(this);
-    std::vector<NrEpcX2Sap::ErabToBeSetupItem> ret;
+    std::vector<NrEpcXnSap::ErabToBeSetupItem> ret;
     for (auto it = m_drbMap.begin(); it != m_drbMap.end(); ++it)
     {
-        NrEpcX2Sap::ErabToBeSetupItem etbsi;
+        NrEpcXnSap::ErabToBeSetupItem etbsi;
         etbsi.erabId = it->second->m_qosFlowIdentity;
         etbsi.erabLevelQosParameters = it->second->m_qosFlow;
         etbsi.dlForwarding = false;
@@ -1063,16 +1783,16 @@ NrUeManager::SendUeContextRelease()
     NS_LOG_FUNCTION(this);
     switch (m_state)
     {
-    case HANDOVER_PATH_SWITCH:
+    case HANDOVER_PATH_SWITCH: {
         NS_LOG_INFO("Send UE CONTEXT RELEASE from target gNB to source gNB");
-        NrEpcX2SapProvider::UeContextReleaseParams ueCtxReleaseParams;
-        ueCtxReleaseParams.oldGnbUeX2apId = m_sourceX2apId;
-        ueCtxReleaseParams.newGnbUeX2apId = m_rnti;
+        NrEpcXnSapProvider::UeContextReleaseParams ueCtxReleaseParams;
+        ueCtxReleaseParams.oldGnbUeXnapId = m_sourceXnapId;
+        ueCtxReleaseParams.newGnbUeXnapId = m_rnti;
         ueCtxReleaseParams.sourceCellId = m_sourceCellId;
         ueCtxReleaseParams.targetCellId = m_targetCellId;
         if (!m_rrc->HasCellId(m_sourceCellId))
         {
-            m_rrc->m_x2SapProvider->SendUeContextRelease(ueCtxReleaseParams);
+            m_rrc->m_xnSapProvider->SendUeContextRelease(ueCtxReleaseParams);
         }
         else
         {
@@ -1084,6 +1804,7 @@ NrUeManager::SendUeContextRelease()
                                     m_rrc->ComponentCarrierToCellId(m_componentCarrierId),
                                     m_rnti);
         break;
+    }
 
     default:
         NS_FATAL_ERROR("method unexpected in state " << ToString(m_state));
@@ -1095,11 +1816,46 @@ void
 NrUeManager::RecvHandoverPreparationFailure(uint16_t cellId)
 {
     NS_LOG_FUNCTION(this << cellId);
+    auto choIt = m_choCandidates.find(cellId);
+    if (choIt != m_choCandidates.end() && choIt->second.state == ChoCandidate::PREPARING)
+    {
+        // TS 38.423 clause 8.2.1.3: the candidate rejected the conditional handover. The UE
+        // keeps being served; the cell is not requested again for a while.
+        NS_LOG_INFO("CHO: candidate cell " << cellId << " rejected the preparation for RNTI "
+                                           << m_rnti);
+        choIt->second.prepTimeout.Cancel();
+        m_choCandidates.erase(choIt);
+        m_choRetryNotBefore[cellId] = Simulator::Now() + Seconds(1);
+        m_rrc->m_choCandidateCancelTrace(m_imsi,
+                                         m_rrc->ComponentCarrierToCellId(m_componentCarrierId),
+                                         m_rnti,
+                                         cellId);
+        return;
+    }
+    auto ltmIt = std::find_if(m_ltmCandidates.begin(), m_ltmCandidates.end(), [cellId](auto& c) {
+        return c.second.cellId == cellId && c.second.state == LtmCandidate::PREPARING;
+    });
+    if (ltmIt != m_ltmCandidates.end())
+    {
+        NS_LOG_INFO("LTM: cell " << cellId << " rejected the preparation for RNTI " << m_rnti);
+        ltmIt->second.prepTimeout.Cancel();
+        ltmIt->second.state = LtmCandidate::NOT_PREPARED;
+        if (!m_ltmRetryEvent.IsPending())
+        {
+            m_ltmRetryEvent = Simulator::Schedule(m_rrc->m_ltmPreparationRetry,
+                                                  &NrGnbRrc::ConfigureLtm,
+                                                  m_rrc,
+                                                  m_rnti);
+        }
+        LtmPreparationDone();
+        return;
+    }
     switch (m_state)
     {
     case HANDOVER_PREPARATION:
         NS_ASSERT(cellId == m_targetCellId);
         NS_LOG_INFO("target gNB sent HO preparation failure, aborting HO");
+        m_handoverPreparationTimeout.Cancel();
         SwitchToState(CONNECTED_NORMALLY);
         break;
     case HANDOVER_LEAVING: // case added to tackle HO leaving timer expiration
@@ -1109,6 +1865,10 @@ NrUeManager::RecvHandoverPreparationFailure(uint16_t cellId)
         // SendRrcConnectionRelease(); // todo: not sure if we should remove or keep this
         break;
 
+    case CONNECTED_NORMALLY:
+        // A failure after the preparation timed out: the handover is over.
+        NS_LOG_INFO("ignoring a late HO preparation failure");
+        break;
     default:
         NS_FATAL_ERROR("method unexpected in state " << ToString(m_state));
         break;
@@ -1116,7 +1876,7 @@ NrUeManager::RecvHandoverPreparationFailure(uint16_t cellId)
 }
 
 void
-NrUeManager::RecvSnStatusTransfer(NrEpcX2SapUser::SnStatusTransferParams params)
+NrUeManager::RecvSnStatusTransfer(NrEpcXnSapUser::SnStatusTransferParams params)
 {
     NS_LOG_FUNCTION(this);
     for (auto erabIt = params.erabsSubjectToStatusTransferList.begin();
@@ -1134,7 +1894,7 @@ NrUeManager::RecvSnStatusTransfer(NrEpcX2SapUser::SnStatusTransferParams params)
 }
 
 void
-NrUeManager::RecvUeContextRelease(NrEpcX2SapUser::UeContextReleaseParams params)
+NrUeManager::RecvUeContextRelease(NrEpcXnSapUser::UeContextReleaseParams params)
 {
     NS_LOG_FUNCTION(this);
     NS_ASSERT_MSG(m_state == HANDOVER_LEAVING, "method unexpected in state " << ToString(m_state));
@@ -1154,11 +1914,12 @@ NrUeManager::RecvUeContextRelease(NrEpcX2SapUser::UeContextReleaseParams params)
 }
 
 void
-NrUeManager::RecvHandoverCancel(NrEpcX2SapUser::HandoverCancelParams params)
+NrUeManager::RecvHandoverCancel(NrEpcXnSapUser::HandoverCancelParams params)
 {
     NS_LOG_FUNCTION(this);
     NS_ASSERT_MSG(m_state == HANDOVER_JOINING, "method unexpected in state " << ToString(m_state));
     m_handoverJoiningTimeout.Cancel();
+    m_choValidityTimeout.Cancel();
 }
 
 void
@@ -1220,7 +1981,7 @@ NrUeManager::RecvRrcConnectionRequest(NrRrcSap::RrcConnectionRequest msg)
         // here would re-run the full S1 InitialContextSetup for an already-attached
         // UE and drift the MME/RRC bearer (QFI) allocation. Instead ignore the
         // request and let the already-scheduled handover-joining timeout perform the
-        // canonical failure cleanup (fire HO_FAIL_JOINING, notify the source over X2,
+        // canonical failure cleanup (fire HO_FAIL_JOINING, notify the source over Xn,
         // release the UE context); the UE falls back to IDLE and re-attaches cleanly.
         NS_LOG_INFO("Ignoring RRC Connection Request in HANDOVER_JOINING for RNTI "
                     << m_rnti << "; handover join will be failed by its timeout");
@@ -1318,7 +2079,7 @@ NrUeManager::RecvRrcConnectionSetupCompleted(NrRrcSap::RrcConnectionSetupComplet
         {
             SwitchToState(CONNECTED_NORMALLY);
             // Fire a deferred handover request if one arrived during CONNECTION_SETUP.
-            // ScheduleNow avoids re-entrancy: PrepareHandover() sends X2 messages and
+            // ScheduleNow avoids re-entrancy: PrepareHandover() sends Xn messages and
             // modifies m_state, which must not happen inside this callback's stack.
             if (m_pendingHandoverTargetCellId != 0)
             {
@@ -1679,14 +2440,24 @@ NrUeManager::CancelPendingEvents()
     m_connectionSetupTimeout.Cancel();
     m_handoverJoiningTimeout.Cancel();
     m_handoverLeavingTimeout.Cancel();
+    m_choValidityTimeout.Cancel();
+    for (auto& [cellId, candidate] : m_choCandidates)
+    {
+        candidate.prepTimeout.Cancel();
+    }
+    m_ltmRetryEvent.Cancel();
+    for (auto& [candidateId, candidate] : m_ltmCandidates)
+    {
+        candidate.prepTimeout.Cancel();
+    }
 }
 
-NrEpcX2Sap::HandoverPreparationFailureParams
+NrEpcXnSap::HandoverPreparationFailureParams
 NrUeManager::BuildHoPrepFailMsg()
 {
     NS_LOG_FUNCTION(this);
-    NrEpcX2Sap::HandoverPreparationFailureParams res;
-    res.oldGnbUeX2apId = m_sourceX2apId;
+    NrEpcXnSap::HandoverPreparationFailureParams res;
+    res.oldGnbUeXnapId = m_sourceXnapId;
     res.sourceCellId = m_sourceCellId;
     res.targetCellId = m_rrc->ComponentCarrierToCellId(m_componentCarrierId);
     res.cause = 0;
@@ -1695,13 +2466,13 @@ NrUeManager::BuildHoPrepFailMsg()
     return res;
 }
 
-NrEpcX2Sap::HandoverCancelParams
+NrEpcXnSap::HandoverCancelParams
 NrUeManager::BuildHoCancelMsg()
 {
     NS_LOG_FUNCTION(this);
-    NrEpcX2Sap::HandoverCancelParams res;
-    res.oldGnbUeX2apId = m_rnti; // source cell rnti
-    res.newGnbUeX2apId = m_targetX2apId;
+    NrEpcXnSap::HandoverCancelParams res;
+    res.oldGnbUeXnapId = m_rnti; // source cell rnti
+    res.newGnbUeXnapId = m_targetXnapId;
     res.sourceCellId = m_rrc->ComponentCarrierToCellId(m_componentCarrierId);
     res.targetCellId = m_targetCellId;
     res.cause = 0;
@@ -1934,6 +2705,10 @@ NrUeManager::SwitchToState(State newState)
         {
             StartDataRadioBearers();
         }
+        if (m_rrc->m_enableLtm)
+        {
+            Simulator::ScheduleNow(&NrGnbRrc::ConfigureLtm, m_rrc, m_rnti);
+        }
     }
     break;
 
@@ -2049,7 +2824,7 @@ NrUeManager::BuildNonCriticalExtensionConfigurationCa()
 NS_OBJECT_ENSURE_REGISTERED(NrGnbRrc);
 
 NrGnbRrc::NrGnbRrc()
-    : m_x2SapProvider(nullptr),
+    : m_xnSapProvider(nullptr),
       m_cmacSapProvider(0),
       m_handoverManagementSapProvider(nullptr),
       m_ccmRrcSapProvider(nullptr),
@@ -2072,7 +2847,7 @@ NrGnbRrc::NrGnbRrc()
     m_handoverManagementSapUser = new MemberNrHandoverManagementSapUser<NrGnbRrc>(this);
     m_anrSapUser = new MemberNrAnrSapUser<NrGnbRrc>(this);
     m_rrcSapProvider = new MemberNrGnbRrcSapProvider<NrGnbRrc>(this);
-    m_x2SapUser = new NrEpcX2SpecificEpcX2SapUser<NrGnbRrc>(this);
+    m_xnSapUser = new NrEpcXnSpecificEpcXnSapUser<NrGnbRrc>(this);
     m_s1SapUser = new NrMemberEpcGnbS1SapUser<NrGnbRrc>(this);
     m_cphySapUser.push_back(new MemberNrGnbCphySapUser<NrGnbRrc>(this));
     m_ccmRrcSapUser = new MemberNrCcmRrcSapUser<NrGnbRrc>(this);
@@ -2125,7 +2900,7 @@ NrGnbRrc::DoDispose()
     delete m_ccmRrcSapUser;
     delete m_anrSapUser;
     delete m_rrcSapProvider;
-    delete m_x2SapUser;
+    delete m_xnSapUser;
     delete m_s1SapUser;
 }
 
@@ -2201,11 +2976,20 @@ NrGnbRrc::GetTypeId()
                           "After accepting a handover request, if no RRC CONNECTION "
                           "RECONFIGURATION COMPLETE is received before this time, the "
                           "UE context is destroyed. Must account for reception of "
-                          "X2 HO REQ ACK by source eNB, transmission of the Handover "
+                          "Xn HO REQ ACK by source eNB, transmission of the Handover "
                           "Command, non-contention-based random access and reception "
                           "of the RRC CONNECTION RECONFIGURATION COMPLETE message.",
                           TimeValue(MilliSeconds(200)),
                           MakeTimeAccessor(&NrGnbRrc::m_handoverJoiningTimeoutDuration),
+                          MakeTimeChecker())
+            .AddAttribute("ChoCandidateValidity",
+                          "As the target of a conditional handover (TS 38.300 clause 9.2.3.4): "
+                          "how long the resources of a prepared candidate are kept if the UE "
+                          "does not access the cell. On expiry they are released and the source "
+                          "is told with a CONDITIONAL HANDOVER CANCEL (TS 38.423 clause 8.2.9). "
+                          "Zero: they are kept until the source cancels the candidate.",
+                          TimeValue(Seconds(0)),
+                          MakeTimeAccessor(&NrGnbRrc::m_choCandidateValidity),
                           MakeTimeChecker())
             .AddAttribute("HandoverMinTimeOfStay",
                           "Reversal-only ping-pong handover guard: a handover is suppressed "
@@ -2220,7 +3004,7 @@ NrGnbRrc::GetTypeId()
                           MakeTimeChecker())
             .AddAttribute("RntiReservationDuration",
                           "How long the C-RNTI of a UE context destroyed while a handover was "
-                          "still in progress is kept out of the allocation pool. An X2 message "
+                          "still in progress is kept out of the allocation pool. An Xn message "
                           "of that handover can still be in flight, and reusing the C-RNTI "
                           "before it arrives makes it address the UE that inherited the value. "
                           "The reservation is lifted as soon as the UE CONTEXT RELEASE that "
@@ -2228,9 +3012,19 @@ NrGnbRrc::GetTypeId()
                           TimeValue(MilliSeconds(500)),
                           MakeTimeAccessor(&NrGnbRrc::m_rntiReservationDuration),
                           MakeTimeChecker())
+            .AddAttribute("HandoverPreparationTimeoutDuration",
+                          "TXnRELOCprep: after sending a handover request over Xn, if "
+                          "the target answers neither with an acknowledgement nor "
+                          "with a preparation failure, the handover is cancelled and "
+                          "the UE stays in the source cell. The preparation of a conditional "
+                          "handover candidate or of an LTM candidate cell has the same "
+                          "time limit.",
+                          TimeValue(MilliSeconds(1000)),
+                          MakeTimeAccessor(&NrGnbRrc::m_handoverPreparationTimeoutDuration),
+                          MakeTimeChecker())
             .AddAttribute("HandoverLeavingTimeoutDuration",
                           "After issuing a Handover Command, if neither RRC "
-                          "CONNECTION RE-ESTABLISHMENT nor X2 UE Context Release has "
+                          "CONNECTION RE-ESTABLISHMENT nor Xn UE Context Release has "
                           "been previously received, the UE context is destroyed.",
                           TimeValue(MilliSeconds(500)),
                           MakeTimeAccessor(&NrGnbRrc::m_handoverLeavingTimeoutDuration),
@@ -2256,8 +3050,35 @@ NrGnbRrc::GetTypeId()
                           MakeIntegerChecker<int16_t>(nr::MIN_NO_CC, nr::MAX_NO_CC))
 
             // Handover related attributes
+            .AddAttribute("DapsHandover",
+                          "Negotiate DAPS (Dual Active Protocol Stack) handover (TS 38.300 clause "
+                          "9.2.3.2) for the data radio bearers. As the source of a handover the "
+                          "gNB requests DAPS for every DRB that has a PDCP entity (DAPS Request "
+                          "Information in the HANDOVER REQUEST); as the target it accepts the "
+                          "requests (DAPS Response Information) and signals daps-Config for the "
+                          "accepted DRBs in the handover command. Only this preparation is "
+                          "modelled: the UE and the source gNB then perform the handover as "
+                          "without DAPS, releasing the source connection at once.",
+                          BooleanValue(false),
+                          MakeBooleanAccessor(&NrGnbRrc::m_dapsHandover),
+                          MakeBooleanChecker())
+            .AddAttribute("EnableLtm",
+                          "Prepare LTM (L1/L2 triggered mobility, TS 38.300 clause 9.2.3.5): the "
+                          "gNB prepares the LTM candidate cells of its UEs (AddLtmCandidate) over "
+                          "Xn and gives the UEs the candidate configurations with an "
+                          "RRCReconfiguration (ltm-Config). The candidate cells have to enable it "
+                          "too. Only this preparation is modelled: no cell switch is commanded.",
+                          BooleanValue(false),
+                          MakeBooleanAccessor(&NrGnbRrc::m_enableLtm),
+                          MakeBooleanChecker())
+            .AddAttribute("LtmPreparationRetry",
+                          "Delay before the preparation of an LTM candidate cell that failed is "
+                          "requested again (at most three times).",
+                          TimeValue(MilliSeconds(200)),
+                          MakeTimeAccessor(&NrGnbRrc::m_ltmPreparationRetry),
+                          MakeTimeChecker())
             .AddAttribute("AdmitHandoverRequest",
-                          "Whether to admit an X2 handover request from another eNB",
+                          "Whether to admit an Xn handover request from another eNB",
                           BooleanValue(true),
                           MakeBooleanAccessor(&NrGnbRrc::m_admitHandoverRequest),
                           MakeBooleanChecker())
@@ -2359,33 +3180,64 @@ NrGnbRrc::GetTypeId()
                 "trace fired upon handover failure due to handover leaving timeout at source eNB",
                 MakeTraceSourceAccessor(&NrGnbRrc::m_handoverFailureLeavingTrace),
                 "ns3::NrGnbRrc::HandoverFailureTracedCallback")
+            .AddTraceSource("HandoverFailurePreparation",
+                            "trace fired upon handover failure due to handover preparation timeout "
+                            "(TXnRELOCprep) at source gNB",
+                            MakeTraceSourceAccessor(&NrGnbRrc::m_handoverFailurePreparationTrace),
+                            "ns3::NrGnbRrc::HandoverFailureTracedCallback")
             .AddTraceSource(
                 "HandoverFailureJoining",
                 "trace fired upon handover failure due to handover joining timeout at target eNB",
                 MakeTraceSourceAccessor(&NrGnbRrc::m_handoverFailureJoiningTrace),
                 "ns3::NrGnbRrc::HandoverFailureTracedCallback")
+            .AddTraceSource("ChoPreparation",
+                            "trace fired on the source gNB when it requests a candidate cell to "
+                            "prepare a conditional handover, TS 38.423 clause 8.2.1 (IMSI, cell "
+                            "ID, RNTI, candidate cell ID)",
+                            MakeTraceSourceAccessor(&NrGnbRrc::m_choPreparationTrace),
+                            "ns3::NrGnbRrc::HandoverStartTracedCallback")
+            .AddTraceSource("ChoConfigured",
+                            "trace fired on the source gNB when it sends the UE the conditional "
+                            "reconfiguration of a candidate, TS 38.331 clause 5.3.5.13 (IMSI, "
+                            "cell ID, RNTI, candidate cell ID)",
+                            MakeTraceSourceAccessor(&NrGnbRrc::m_choConfiguredTrace),
+                            "ns3::NrGnbRrc::HandoverStartTracedCallback")
+            .AddTraceSource("ChoCandidateCancel",
+                            "trace fired on the source gNB when a conditional handover candidate "
+                            "is cancelled, by the source with a HANDOVER CANCEL (TS 38.423 "
+                            "clause 8.2.3) or by the candidate with a CONDITIONAL HANDOVER "
+                            "CANCEL or a HANDOVER PREPARATION FAILURE (IMSI, cell ID, RNTI, "
+                            "candidate cell ID)",
+                            MakeTraceSourceAccessor(&NrGnbRrc::m_choCandidateCancelTrace),
+                            "ns3::NrGnbRrc::HandoverStartTracedCallback")
+            .AddTraceSource("LtmCandidateConfigured",
+                            "trace fired on the serving gNB when it sends a UE the "
+                            "configurations of LTM candidates, TS 38.331 clause 5.3.5.18 (IMSI, "
+                            "cell ID, RNTI, number of candidate configurations)",
+                            MakeTraceSourceAccessor(&NrGnbRrc::m_ltmCandidateConfiguredTrace),
+                            "ns3::NrGnbRrc::LtmCandidateConfiguredTracedCallback")
             .AddTraceSource(
-                "X2DataForwardingDrop",
-                "trace fired when a UE-data packet forwarded over X2-U is dropped because no "
-                "matching X2-U TEID mapping exists (the packet arrived outside the handover "
+                "XnDataForwardingDrop",
+                "trace fired when a UE-data packet forwarded over Xn-U is dropped because no "
+                "matching Xn-U TEID mapping exists (the packet arrived outside the handover "
                 "data-forwarding window)",
-                MakeTraceSourceAccessor(&NrGnbRrc::m_x2DataForwardingDropTrace),
-                "ns3::NrGnbRrc::X2DataForwardingDropTracedCallback");
+                MakeTraceSourceAccessor(&NrGnbRrc::m_xnDataForwardingDropTrace),
+                "ns3::NrGnbRrc::XnDataForwardingDropTracedCallback");
     return tid;
 }
 
 void
-NrGnbRrc::SetEpcX2SapProvider(NrEpcX2SapProvider* s)
+NrGnbRrc::SetEpcXnSapProvider(NrEpcXnSapProvider* s)
 {
     NS_LOG_FUNCTION(this << s);
-    m_x2SapProvider = s;
+    m_xnSapProvider = s;
 }
 
-NrEpcX2SapUser*
-NrGnbRrc::GetEpcX2SapUser()
+NrEpcXnSapUser*
+NrGnbRrc::GetEpcXnSapUser()
 {
     NS_LOG_FUNCTION(this);
-    return m_x2SapUser;
+    return m_xnSapUser;
 }
 
 void
@@ -3026,6 +3878,68 @@ NrGnbRrc::ConnectionRejectedTimeout(uint16_t rnti)
 }
 
 void
+NrGnbRrc::ChoPreparationTimeout(uint16_t rnti, uint16_t cellId)
+{
+    NS_LOG_FUNCTION(this << rnti << cellId);
+    if (HasUeManager(rnti))
+    {
+        GetUeManager(rnti)->ChoPreparationTimeout(cellId);
+    }
+}
+
+void
+NrGnbRrc::ChoValidityTimeout(uint16_t rnti)
+{
+    NS_LOG_FUNCTION(this << rnti);
+    CancelChoTarget(rnti, NrEpcXnSap::ChoResourcesTimeout);
+}
+
+void
+NrGnbRrc::CancelChoTarget(uint16_t rnti, uint16_t cause)
+{
+    NS_LOG_FUNCTION(this << rnti << cause);
+    if (!HasUeManager(rnti))
+    {
+        return;
+    }
+    Ptr<NrUeManager> ueManager = GetUeManager(rnti);
+    if (!ueManager->IsChoTarget() || ueManager->GetState() != NrUeManager::HANDOVER_JOINING)
+    {
+        return;
+    }
+    NS_LOG_INFO("CHO: releasing the prepared candidate RNTI " << rnti << ", cause " << cause);
+    // TS 38.423 clause 8.2.9
+    NrEpcXnSapProvider::ConditionalHandoverCancelParams params;
+    params.oldGnbUeXnapId = ueManager->GetSourceXnapId();
+    params.newGnbUeXnapId = rnti;
+    params.sourceCellId = ueManager->GetSourceCellId();
+    params.targetCellId = ComponentCarrierToCellId(ueManager->GetComponentCarrierId());
+    params.cause = cause;
+    m_xnSapProvider->SendConditionalHandoverCancel(params);
+    RemoveUe(rnti);
+}
+
+void
+NrGnbRrc::LtmPreparationTimeout(uint16_t rnti, uint8_t candidateId)
+{
+    NS_LOG_FUNCTION(this << rnti << +candidateId);
+    if (HasUeManager(rnti))
+    {
+        GetUeManager(rnti)->LtmPreparationTimeout(candidateId);
+    }
+}
+
+void
+NrGnbRrc::ConfigureLtm(uint16_t rnti)
+{
+    NS_LOG_FUNCTION(this << rnti);
+    if (HasUeManager(rnti))
+    {
+        GetUeManager(rnti)->ConfigureLtm();
+    }
+}
+
+void
 NrGnbRrc::HandoverJoiningTimeout(uint16_t rnti)
 {
     NS_LOG_FUNCTION(this << rnti);
@@ -3044,13 +3958,37 @@ NrGnbRrc::HandoverJoiningTimeout(uint16_t rnti)
          * then notify the source cell to release the RRC connection and
          * delete the UE context at gNB and SGW/PGW. The
          * HandoverPreparationFailure message is reused to notify the source cell
-         * through the X2 interface instead of creating a new message.
+         * through the Xn interface instead of creating a new message.
          */
         Ptr<NrUeManager> ueManager = GetUeManager(rnti);
-        NrEpcX2Sap::HandoverPreparationFailureParams msg = ueManager->BuildHoPrepFailMsg();
-        m_x2SapProvider->SendHandoverPreparationFailure(msg);
+        NrEpcXnSap::HandoverPreparationFailureParams msg = ueManager->BuildHoPrepFailMsg();
+        m_xnSapProvider->SendHandoverPreparationFailure(msg);
         RemoveUe(rnti);
     }
+}
+
+void
+NrGnbRrc::HandoverPreparationTimeout(uint16_t rnti)
+{
+    NS_LOG_FUNCTION(this << rnti);
+    if (!HasUeManager(rnti))
+    {
+        return;
+    }
+    Ptr<NrUeManager> ueManager = GetUeManager(rnti);
+    if (ueManager->GetState() != NrUeManager::HANDOVER_PREPARATION)
+    {
+        return;
+    }
+    NS_LOG_INFO("no answer of the target to the handover request of RNTI " << rnti
+                                                                           << ": cancelled");
+    m_handoverFailurePreparationTrace(ueManager->GetImsi(),
+                                      rnti,
+                                      ComponentCarrierToCellId(ueManager->GetComponentCarrierId()));
+    NrEpcXnSap::HandoverCancelParams cancel = ueManager->BuildHoCancelMsg();
+    cancel.cause = NrEpcXnSap::TXnRelocPrepExpiry;
+    m_xnSapProvider->SendHandoverCancel(cancel);
+    ueManager->CancelHandoverPreparation();
 }
 
 void
@@ -3073,10 +4011,45 @@ NrGnbRrc::HandoverLeavingTimeout(uint16_t rnti)
          * info at SGW and PGW.
          */
         Ptr<NrUeManager> ueManager = GetUeManager(rnti);
-        NrEpcX2Sap::HandoverCancelParams msg = ueManager->BuildHoCancelMsg();
-        m_x2SapProvider->SendHandoverCancel(msg);
+        NrEpcXnSap::HandoverCancelParams msg = ueManager->BuildHoCancelMsg();
+        m_xnSapProvider->SendHandoverCancel(msg);
         ueManager->SendRrcConnectionRelease();
     }
+}
+
+void
+NrGnbRrc::SetDapsExcludedDrbs(const std::set<uint8_t>& drbIds)
+{
+    NS_LOG_FUNCTION(this << drbIds.size());
+    m_dapsExcludedDrbs = drbIds;
+}
+
+void
+NrGnbRrc::AddLtmCandidate(uint8_t candidateId, uint16_t cellId, uint64_t imsi)
+{
+    NS_LOG_FUNCTION(this << +candidateId << cellId << imsi);
+    NS_ABORT_MSG_IF(candidateId >= NrRrcSap::MAX_NROF_LTM_CONFIGS,
+                    "The Target Configuration ID of an LTM candidate is 0.."
+                        << NrRrcSap::MAX_NROF_LTM_CONFIGS - 1);
+    m_ltmCandidateCells[imsi][candidateId] = cellId;
+}
+
+std::map<uint8_t, uint16_t>
+NrGnbRrc::GetLtmCandidateCellsOf(uint64_t imsi) const
+{
+    std::map<uint8_t, uint16_t> cells;
+    for (uint64_t key : {uint64_t{0}, imsi})
+    {
+        auto it = m_ltmCandidateCells.find(key);
+        if (it != m_ltmCandidateCells.end())
+        {
+            for (const auto& [candidateId, cellId] : it->second)
+            {
+                cells[candidateId] = cellId;
+            }
+        }
+    }
+    return cells;
 }
 
 void
@@ -3232,8 +4205,8 @@ NrGnbRrc::DoRecvIdealUeContextRemoveRequest(uint16_t rnti)
              * context. Upon which, the target gNB sends handover preparation
              * failure to the source eNB.
              */
-            NrEpcX2Sap::HandoverPreparationFailureParams msg = ueManager->BuildHoPrepFailMsg();
-            m_x2SapProvider->SendHandoverPreparationFailure(msg);
+            NrEpcXnSap::HandoverPreparationFailureParams msg = ueManager->BuildHoPrepFailMsg();
+            m_xnSapProvider->SendHandoverPreparationFailure(msg);
         }
 
         GetUeManager(rnti)->RecvIdealUeContextRemoveRequest(rnti);
@@ -3294,13 +4267,13 @@ NrGnbRrc::DoPathSwitchRequestAcknowledge(
 }
 
 void
-NrGnbRrc::DoRecvHandoverRequest(NrEpcX2SapUser::HandoverRequestParams req)
+NrGnbRrc::DoRecvHandoverRequest(NrEpcXnSapUser::HandoverRequestParams req)
 {
     NS_LOG_FUNCTION(this);
 
-    NS_LOG_LOGIC("Recv X2 message: HANDOVER REQUEST");
+    NS_LOG_LOGIC("Recv Xn message: HANDOVER REQUEST");
 
-    NS_LOG_LOGIC("oldGnbUeX2apId = " << req.oldGnbUeX2apId);
+    NS_LOG_LOGIC("oldGnbUeXnapId = " << req.oldGnbUeXnapId);
     NS_LOG_LOGIC("sourceCellId = " << req.sourceCellId);
     NS_LOG_LOGIC("targetCellId = " << req.targetCellId);
     NS_LOG_LOGIC("mmeUeS1apId = " << req.mmeUeS1apId);
@@ -3309,20 +4282,34 @@ NrGnbRrc::DoRecvHandoverRequest(NrEpcX2SapUser::HandoverRequestParams req)
     if (!m_admitHandoverRequest || IsMaxSrsReached())
     {
         NS_LOG_INFO("rejecting handover request from cellId " << req.sourceCellId);
-        NrEpcX2Sap::HandoverPreparationFailureParams res;
-        res.oldGnbUeX2apId = req.oldGnbUeX2apId;
+        NrEpcXnSap::HandoverPreparationFailureParams res;
+        res.oldGnbUeXnapId = req.oldGnbUeXnapId;
         res.sourceCellId = req.sourceCellId;
         res.targetCellId = req.targetCellId;
         res.cause = 0;
         res.criticalityDiagnostics = 0;
-        m_x2SapProvider->SendHandoverPreparationFailure(res);
+        m_xnSapProvider->SendHandoverPreparationFailure(res);
         return;
+    }
+
+    if (req.haveChoInformationRequest && req.choTrigger == NrEpcXnSap::ChoReplace &&
+        HasUeManager(req.choTargetGnbUeXnapId))
+    {
+        // TS 38.423 clause 8.2.1.2: the request replaces an existing prepared conditional
+        // handover, which is removed
+        Ptr<NrUeManager> replaced = GetUeManager(req.choTargetGnbUeXnapId);
+        if (replaced->IsChoTarget() && replaced->GetState() == NrUeManager::HANDOVER_JOINING &&
+            replaced->GetSourceCellId() == req.sourceCellId &&
+            replaced->GetSourceXnapId() == req.oldGnbUeXnapId)
+        {
+            RemoveUe(req.choTargetGnbUeXnapId);
+        }
     }
 
     uint8_t componentCarrierId = CellToComponentCarrierId(req.targetCellId);
     uint16_t rnti = AddUe(NrUeManager::HANDOVER_JOINING, componentCarrierId);
     Ptr<NrUeManager> ueManager = GetUeManager(rnti);
-    ueManager->SetSource(req.sourceCellId, req.oldGnbUeX2apId);
+    ueManager->SetSource(req.sourceCellId, req.oldGnbUeXnapId);
     ueManager->SetImsi(req.mmeUeS1apId);
     // The handover random access arrives on the cell's UL carrier, so the
     // non-contention preamble must be reserved on that carrier's MAC (which
@@ -3353,31 +4340,54 @@ NrGnbRrc::DoRecvHandoverRequest(NrEpcX2SapUser::HandoverRequestParams req)
          * the UE context at gNB and SGW/PGW.
          */
         ueManager = GetUeManager(rnti);
-        NrEpcX2Sap::HandoverPreparationFailureParams msg = ueManager->BuildHoPrepFailMsg();
-        m_x2SapProvider->SendHandoverPreparationFailure(msg);
+        NrEpcXnSap::HandoverPreparationFailureParams msg = ueManager->BuildHoPrepFailMsg();
+        m_xnSapProvider->SendHandoverPreparationFailure(msg);
         RemoveUe(rnti); // remove the UE from the target eNB
         return;
     }
 
-    NrEpcX2SapProvider::HandoverRequestAckParams ackParams;
-    ackParams.oldGnbUeX2apId = req.oldGnbUeX2apId;
-    ackParams.newGnbUeX2apId = rnti;
+    NrEpcXnSapProvider::HandoverRequestAckParams ackParams;
+    ackParams.oldGnbUeXnapId = req.oldGnbUeXnapId;
+    ackParams.newGnbUeXnapId = rnti;
     ackParams.sourceCellId = req.sourceCellId;
     ackParams.targetCellId = req.targetCellId;
+    if (req.haveChoInformationRequest)
+    {
+        // TS 38.423 clause 8.2.1.2: the request concerns a conditional handover
+        ackParams.haveChoInformationAck = true;
+        ackParams.choRequestedTargetCellId = req.targetCellId;
+    }
 
+    std::set<uint8_t> dapsDrbs;
     for (auto it = req.bearers.begin(); it != req.bearers.end(); ++it)
     {
         ueManager->SetupDataRadioBearer(it->erabLevelQosParameters,
                                         it->erabId,
                                         it->gtpTeid,
                                         it->transportLayerAddress);
-        NrEpcX2Sap::ErabAdmittedItem i;
+        NrEpcXnSap::ErabAdmittedItem i;
         i.erabId = it->erabId;
+        // DAPS Response Information (TS 38.423 clauses 8.2.1.2 and 9.2.1.34): a requested DAPS
+        // handover is accepted if this gNB supports it and the DRB has a PDCP entity (never
+        // for a conditional handover candidate, TS 38.300 clause 9.2.3.4.2, NOTE 1a)
+        i.dapsAccepted = it->dapsRequest && m_dapsHandover && !req.haveChoInformationRequest &&
+                         !req.haveLtmInformation &&
+                         GetRlcType(it->erabLevelQosParameters) != NrRlcSm::GetTypeId();
+        if (i.dapsAccepted)
+        {
+            dapsDrbs.insert(nr::Qfi2Drbid(it->erabId));
+        }
         ackParams.admittedBearers.push_back(i);
     }
+    ueManager->SetDapsBearers(dapsDrbs);
 
     NrRrcSap::RrcConnectionReconfiguration handoverCommand =
         ueManager->GetRrcConnectionReconfigurationForHandover(componentCarrierId);
+    // daps-Config of the accepted DRBs (TS 38.331 clause 6.3.2)
+    for (auto& drb : handoverCommand.radioResourceConfigDedicated.drbToAddModList)
+    {
+        drb.dapsHandover = dapsDrbs.count(drb.drbIdentity) > 0;
+    }
 
     handoverCommand.mobilityControlInfo.newUeIdentity = rnti;
     handoverCommand.mobilityControlInfo.haveRachConfigDedicated = true;
@@ -3395,54 +4405,90 @@ NrGnbRrc::DoRecvHandoverRequest(NrEpcX2SapUser::HandoverRequestParams req)
     handoverCommand.mobilityControlInfo.radioResourceConfigCommon.rachConfigCommon.txFailParam
         .connEstFailCount = rc.connEstFailCount;
 
+    if (req.haveLtmInformation)
+    {
+        // The contention-free preamble of an LTM cell switch goes in the LTM Cell Switch
+        // Command MAC CE (TS 38.321 clause 6.1.3.75), not in the candidate configuration,
+        // which the UE keeps for later switches
+        handoverCommand.mobilityControlInfo.haveRachConfigDedicated = false;
+        ackParams.haveLtmInformation = true;
+        ackParams.ltmCfraPreambleId = anrcrv.raPreambleId;
+        ueManager->SetLtmTarget();
+    }
+    else if (m_enableLtm)
+    {
+        // The LTM candidates of the UE were prepared for the source cell
+        handoverCommand.ltmConfigRelease = true;
+    }
+
     Ptr<Packet> encodedHandoverCommand = m_rrcSapUser->EncodeHandoverCommand(handoverCommand);
 
     ackParams.rrcContext = encodedHandoverCommand;
 
-    NS_LOG_LOGIC("Send X2 message: HANDOVER REQUEST ACK");
+    NS_LOG_LOGIC("Send Xn message: HANDOVER REQUEST ACK");
 
-    NS_LOG_LOGIC("oldGnbUeX2apId = " << ackParams.oldGnbUeX2apId);
-    NS_LOG_LOGIC("newGnbUeX2apId = " << ackParams.newGnbUeX2apId);
+    NS_LOG_LOGIC("oldGnbUeXnapId = " << ackParams.oldGnbUeXnapId);
+    NS_LOG_LOGIC("newGnbUeXnapId = " << ackParams.newGnbUeXnapId);
     NS_LOG_LOGIC("sourceCellId = " << ackParams.sourceCellId);
     NS_LOG_LOGIC("targetCellId = " << ackParams.targetCellId);
 
-    m_x2SapProvider->SendHandoverRequestAck(ackParams);
+    m_xnSapProvider->SendHandoverRequestAck(ackParams);
 
-    // Arm the HANDOVER JOINING watchdog only now that the ACK is committed.
-    ueManager->StartHandoverJoiningTimer();
+    if (req.haveChoInformationRequest)
+    {
+        // The UE comes when its execution condition is fulfilled, if ever: the handover joining
+        // timeout does not apply (TS 38.300 clause 9.2.3.4.2, step 8)
+        ueManager->SetChoTarget();
+    }
+    else if (req.haveLtmInformation)
+    {
+        // The UE comes when it is commanded to, if ever (TS 38.300 clause 9.2.3.5.2, step 6)
+    }
+    else
+    {
+        // Arm the HANDOVER JOINING watchdog only now that the ACK is committed.
+        ueManager->StartHandoverJoiningTimer();
+    }
 }
 
 void
-NrGnbRrc::DoRecvHandoverRequestAck(NrEpcX2SapUser::HandoverRequestAckParams params)
+NrGnbRrc::DoRecvHandoverRequestAck(NrEpcXnSapUser::HandoverRequestAckParams params)
 {
     NS_LOG_FUNCTION(this);
 
-    NS_LOG_LOGIC("Recv X2 message: HANDOVER REQUEST ACK");
+    NS_LOG_LOGIC("Recv Xn message: HANDOVER REQUEST ACK");
 
-    NS_LOG_LOGIC("oldGnbUeX2apId = " << params.oldGnbUeX2apId);
-    NS_LOG_LOGIC("newGnbUeX2apId = " << params.newGnbUeX2apId);
+    NS_LOG_LOGIC("oldGnbUeXnapId = " << params.oldGnbUeXnapId);
+    NS_LOG_LOGIC("newGnbUeXnapId = " << params.newGnbUeXnapId);
     NS_LOG_LOGIC("sourceCellId = " << params.sourceCellId);
     NS_LOG_LOGIC("targetCellId = " << params.targetCellId);
 
-    uint16_t rnti = params.oldGnbUeX2apId;
+    uint16_t rnti = params.oldGnbUeXnapId;
+    if ((params.haveChoInformationAck || params.haveLtmInformation) && !HasUeManager(rnti))
+    {
+        // The UE was released while a conditional handover candidate was being prepared; the
+        // candidate was cancelled then (TS 38.423 clause 8.2.1.3)
+        NS_LOG_INFO("Ignoring HANDOVER REQUEST ACKNOWLEDGE for the released RNTI " << rnti);
+        return;
+    }
     Ptr<NrUeManager> ueManager = GetUeManager(rnti);
     ueManager->RecvHandoverRequestAck(params);
 }
 
 void
-NrGnbRrc::DoRecvHandoverPreparationFailure(NrEpcX2SapUser::HandoverPreparationFailureParams params)
+NrGnbRrc::DoRecvHandoverPreparationFailure(NrEpcXnSapUser::HandoverPreparationFailureParams params)
 {
     NS_LOG_FUNCTION(this);
 
-    NS_LOG_LOGIC("Recv X2 message: HANDOVER PREPARATION FAILURE");
+    NS_LOG_LOGIC("Recv Xn message: HANDOVER PREPARATION FAILURE");
 
-    NS_LOG_LOGIC("oldGnbUeX2apId = " << params.oldGnbUeX2apId);
+    NS_LOG_LOGIC("oldGnbUeXnapId = " << params.oldGnbUeXnapId);
     NS_LOG_LOGIC("sourceCellId = " << params.sourceCellId);
     NS_LOG_LOGIC("targetCellId = " << params.targetCellId);
     NS_LOG_LOGIC("cause = " << params.cause);
     NS_LOG_LOGIC("criticalityDiagnostics = " << params.criticalityDiagnostics);
 
-    uint16_t rnti = params.oldGnbUeX2apId;
+    uint16_t rnti = params.oldGnbUeXnapId;
 
     // check if the RNTI is not stale
     if (HasUeManager(rnti))
@@ -3453,18 +4499,18 @@ NrGnbRrc::DoRecvHandoverPreparationFailure(NrEpcX2SapUser::HandoverPreparationFa
 }
 
 void
-NrGnbRrc::DoRecvSnStatusTransfer(NrEpcX2SapUser::SnStatusTransferParams params)
+NrGnbRrc::DoRecvSnStatusTransfer(NrEpcXnSapUser::SnStatusTransferParams params)
 {
     NS_LOG_FUNCTION(this);
 
-    NS_LOG_LOGIC("Recv X2 message: SN STATUS TRANSFER");
+    NS_LOG_LOGIC("Recv Xn message: SN STATUS TRANSFER");
 
-    NS_LOG_LOGIC("oldGnbUeX2apId = " << params.oldGnbUeX2apId);
-    NS_LOG_LOGIC("newGnbUeX2apId = " << params.newGnbUeX2apId);
+    NS_LOG_LOGIC("oldGnbUeXnapId = " << params.oldGnbUeXnapId);
+    NS_LOG_LOGIC("newGnbUeXnapId = " << params.newGnbUeXnapId);
     NS_LOG_LOGIC("erabsSubjectToStatusTransferList size = "
                  << params.erabsSubjectToStatusTransferList.size());
 
-    uint16_t rnti = params.newGnbUeX2apId;
+    uint16_t rnti = params.newGnbUeXnapId;
 
     // check if the RNTI to receive SN transfer for is not stale
     if (HasUeManager(rnti))
@@ -3475,16 +4521,16 @@ NrGnbRrc::DoRecvSnStatusTransfer(NrEpcX2SapUser::SnStatusTransferParams params)
 }
 
 void
-NrGnbRrc::DoRecvUeContextRelease(NrEpcX2SapUser::UeContextReleaseParams params)
+NrGnbRrc::DoRecvUeContextRelease(NrEpcXnSapUser::UeContextReleaseParams params)
 {
     NS_LOG_FUNCTION(this);
 
-    NS_LOG_LOGIC("Recv X2 message: UE CONTEXT RELEASE");
+    NS_LOG_LOGIC("Recv Xn message: UE CONTEXT RELEASE");
 
-    NS_LOG_LOGIC("oldGnbUeX2apId = " << params.oldGnbUeX2apId);
-    NS_LOG_LOGIC("newGnbUeX2apId = " << params.newGnbUeX2apId);
+    NS_LOG_LOGIC("oldGnbUeXnapId = " << params.oldGnbUeXnapId);
+    NS_LOG_LOGIC("newGnbUeXnapId = " << params.newGnbUeXnapId);
 
-    uint16_t rnti = params.oldGnbUeX2apId;
+    uint16_t rnti = params.oldGnbUeXnapId;
 
     // check if the RNTI to be removed is not stale
     if (HasUeManager(rnti))
@@ -3498,61 +4544,61 @@ NrGnbRrc::DoRecvUeContextRelease(NrEpcX2SapUser::UeContextReleaseParams params)
 }
 
 void
-NrGnbRrc::DoRecvLoadInformation(NrEpcX2SapUser::LoadInformationParams params)
+NrGnbRrc::DoRecvLoadInformation(NrEpcXnSapUser::LoadInformationParams params)
 {
     NS_LOG_FUNCTION(this);
 
-    NS_LOG_LOGIC("Recv X2 message: LOAD INFORMATION");
+    NS_LOG_LOGIC("Recv Xn message: LOAD INFORMATION");
 
     NS_LOG_LOGIC("Number of cellInformationItems = " << params.cellInformationList.size());
 }
 
 void
-NrGnbRrc::DoRecvResourceStatusUpdate(NrEpcX2SapUser::ResourceStatusUpdateParams params)
+NrGnbRrc::DoRecvResourceStatusUpdate(NrEpcXnSapUser::ResourceStatusUpdateParams params)
 {
     NS_LOG_FUNCTION(this);
 
-    NS_LOG_LOGIC("Recv X2 message: RESOURCE STATUS UPDATE");
+    NS_LOG_LOGIC("Recv Xn message: RESOURCE STATUS UPDATE");
 
     NS_LOG_LOGIC(
         "Number of cellMeasurementResultItems = " << params.cellMeasurementResultList.size());
 
-    NS_ASSERT("Processing of RESOURCE STATUS UPDATE X2 message IS NOT IMPLEMENTED");
+    NS_ASSERT("Processing of RESOURCE STATUS UPDATE Xn message IS NOT IMPLEMENTED");
 }
 
 void
-NrGnbRrc::DoRecvUeData(NrEpcX2SapUser::UeDataParams params)
+NrGnbRrc::DoRecvUeData(NrEpcXnSapUser::UeDataParams params)
 {
     NS_LOG_FUNCTION(this);
 
-    NS_LOG_LOGIC("Recv UE DATA FORWARDING through X2 interface");
+    NS_LOG_LOGIC("Recv UE DATA FORWARDING through Xn interface");
     NS_LOG_LOGIC("sourceCellId = " << params.sourceCellId);
     NS_LOG_LOGIC("targetCellId = " << params.targetCellId);
     NS_LOG_LOGIC("gtpTeid = " << params.gtpTeid);
     NS_LOG_LOGIC("ueData = " << params.ueData);
     NS_LOG_LOGIC("ueData size = " << params.ueData->GetSize());
 
-    auto teidInfoIt = m_x2uTeidInfoMap.find(params.gtpTeid);
-    if (teidInfoIt != m_x2uTeidInfoMap.end())
+    auto teidInfoIt = m_xnuTeidInfoMap.find(params.gtpTeid);
+    if (teidInfoIt != m_xnuTeidInfoMap.end())
     {
         GetUeManager(teidInfoIt->second.rnti)->SendData(teidInfoIt->second.drbid, params.ueData);
     }
     else
     {
-        // The X2-U TEID mapping is registered on the target gNB while the UE
+        // The Xn-U TEID mapping is registered on the target gNB while the UE
         // manager is in HANDOVER_JOINING state (SetupDataRadioBearer), and is
         // removed once the bearer is released after the path switch. Packets
-        // forwarded over X2-U can race against either edge of that window:
+        // forwarded over Xn-U can race against either edge of that window:
         // they may arrive before the target bearer is set up, or after it has
         // been torn down at handover completion. Such a packet has no valid
         // target bearer, so drop it (the lost user-plane packet is recovered by
         // higher-layer retransmission) instead of aborting the simulation.
-        NS_LOG_WARN("X2-U data received for unknown TEID "
-                    << params.gtpTeid << " (no X2uTeidInfo): forwarded packet arrived outside the "
+        NS_LOG_WARN("Xn-U data received for unknown TEID "
+                    << params.gtpTeid << " (no XnuTeidInfo): forwarded packet arrived outside the "
                     << "handover data-forwarding window; dropping it");
         // Notify interested observers (e.g. tests, flow monitors) so this drop
         // can be detected without parsing logs.
-        m_x2DataForwardingDropTrace(params.sourceCellId,
+        m_xnDataForwardingDropTrace(params.sourceCellId,
                                     params.targetCellId,
                                     params.gtpTeid,
                                     params.ueData);
@@ -3560,25 +4606,146 @@ NrGnbRrc::DoRecvUeData(NrEpcX2SapUser::UeDataParams params)
 }
 
 void
-NrGnbRrc::DoRecvHandoverCancel(NrEpcX2SapUser::HandoverCancelParams params)
+NrGnbRrc::DoRecvHandoverCancel(NrEpcXnSapUser::HandoverCancelParams params)
 {
     NS_LOG_FUNCTION(this);
 
-    NS_LOG_LOGIC("Recv X2 message: HANDOVER CANCEL");
+    NS_LOG_LOGIC("Recv Xn message: HANDOVER CANCEL");
 
-    NS_LOG_LOGIC("oldGnbUeX2apId = " << params.oldGnbUeX2apId);
-    NS_LOG_LOGIC("newGnbUeX2apId = " << params.newGnbUeX2apId);
+    NS_LOG_LOGIC("oldGnbUeXnapId = " << params.oldGnbUeXnapId);
+    NS_LOG_LOGIC("newGnbUeXnapId = " << params.newGnbUeXnapId);
     NS_LOG_LOGIC("sourceCellId = " << params.sourceCellId);
     NS_LOG_LOGIC("targetCellId = " << params.targetCellId);
     NS_LOG_LOGIC("cause = " << params.cause);
 
-    uint16_t rnti = params.newGnbUeX2apId;
+    uint16_t rnti = params.newGnbUeXnapId;
+    if (rnti == 0)
+    {
+        // The Target NG-RAN node UE XnAP ID is optional (TS 38.423 clause 9.1.1.6): it is absent
+        // (0 here) when the source never received the HANDOVER REQUEST ACKNOWLEDGE. The context
+        // is then found by the Source NG-RAN node UE XnAP ID.
+        for (const auto& [candidateRnti, candidate] : m_ueMap)
+        {
+            if (candidate->GetState() == NrUeManager::HANDOVER_JOINING &&
+                candidate->GetSourceCellId() == params.sourceCellId &&
+                candidate->GetSourceXnapId() == params.oldGnbUeXnapId)
+            {
+                rnti = candidateRnti;
+                break;
+            }
+        }
+    }
+    if (!HasUeManager(rnti))
+    {
+        // TS 38.423 clause 8.2.3.4: ignored if it refers to a context that does not exist
+        return;
+    }
+    Ptr<NrUeManager> ueManager = GetUeManager(rnti);
+    if (ueManager->IsChoTarget() || ueManager->IsLtmTarget())
+    {
+        if (ueManager->GetState() != NrUeManager::HANDOVER_JOINING ||
+            ueManager->GetSourceCellId() != params.sourceCellId ||
+            ueManager->GetSourceXnapId() != params.oldGnbUeXnapId)
+        {
+            NS_LOG_INFO("Ignoring HANDOVER CANCEL: no matching prepared conditional handover");
+            return;
+        }
+        // The core network knows nothing of a UE that never accessed this cell: only the
+        // resources reserved for the prepared candidate are released
+        ueManager->RecvHandoverCancel(params);
+        RemoveUe(rnti);
+        return;
+    }
+    ueManager->RecvHandoverCancel(params);
+    GetUeManager(rnti)->RecvIdealUeContextRemoveRequest(rnti);
+}
+
+void
+NrGnbRrc::DoRecvHandoverSuccess(NrEpcXnSapUser::HandoverSuccessParams params)
+{
+    NS_LOG_FUNCTION(this);
+    NS_LOG_LOGIC("Recv Xn message: HANDOVER SUCCESS (ignored)");
+}
+
+void
+NrGnbRrc::DoRecvConditionalHandoverCancel(NrEpcXnSapUser::ConditionalHandoverCancelParams params)
+{
+    NS_LOG_FUNCTION(this);
+
+    NS_LOG_LOGIC("Recv Xn message: CONDITIONAL HANDOVER CANCEL");
+    NS_LOG_LOGIC("oldGnbUeXnapId = " << params.oldGnbUeXnapId);
+    NS_LOG_LOGIC("newGnbUeXnapId = " << params.newGnbUeXnapId);
+    NS_LOG_LOGIC("cause = " << params.cause);
+
+    // TS 38.423 clause 8.2.9.4: ignored if it refers to a context that does not exist
+    uint16_t rnti = params.oldGnbUeXnapId;
     if (HasUeManager(rnti))
     {
-        Ptr<NrUeManager> ueManager = GetUeManager(rnti);
-        ueManager->RecvHandoverCancel(params);
-        GetUeManager(rnti)->RecvIdealUeContextRemoveRequest(rnti);
+        GetUeManager(rnti)->RecvConditionalHandoverCancel(params);
     }
+}
+
+void
+NrGnbRrc::DoRecvEarlyStatusTransfer(NrEpcXnSapUser::EarlyStatusTransferParams params)
+{
+    NS_LOG_FUNCTION(this);
+    NS_LOG_LOGIC("Recv Xn message: EARLY STATUS TRANSFER (ignored)");
+}
+
+void
+NrGnbRrc::DoRecvLtmInformation(NrEpcXnSapUser::LtmInformationParams params)
+{
+    NS_LOG_FUNCTION(this);
+    NS_LOG_LOGIC("Recv Xn message: LTM information transfer (ignored)");
+}
+
+void
+NrGnbRrc::DoRecvRetrieveUeContextRequest(NrEpcXnSapUser::RetrieveUeContextRequestParams params)
+{
+    NS_LOG_FUNCTION(this);
+    NS_LOG_LOGIC("Recv Xn message: RETRIEVE UE CONTEXT REQUEST (ignored)");
+}
+
+void
+NrGnbRrc::DoRecvRetrieveUeContextResponse(NrEpcXnSapUser::RetrieveUeContextResponseParams params)
+{
+    NS_LOG_FUNCTION(this);
+    NS_LOG_LOGIC("Recv Xn message: RETRIEVE UE CONTEXT RESPONSE (ignored)");
+}
+
+void
+NrGnbRrc::DoRecvRetrieveUeContextFailure(NrEpcXnSapUser::RetrieveUeContextFailureParams params)
+{
+    NS_LOG_FUNCTION(this);
+    NS_LOG_LOGIC("Recv Xn message: RETRIEVE UE CONTEXT FAILURE (ignored)");
+}
+
+void
+NrGnbRrc::DoRecvLtmConfigurationUpdate(NrEpcXnSapUser::LtmConfigurationUpdateParams params)
+{
+    NS_LOG_FUNCTION(this);
+    NS_LOG_LOGIC("Recv Xn message: LTM CONFIGURATION UPDATE (ignored)");
+}
+
+void
+NrGnbRrc::DoRecvLtmConfigurationUpdateAck(NrEpcXnSapUser::LtmConfigurationUpdateAckParams params)
+{
+    NS_LOG_FUNCTION(this);
+    NS_LOG_LOGIC("Recv Xn message: LTM CONFIGURATION UPDATE ACKNOWLEDGE (ignored)");
+}
+
+void
+NrGnbRrc::DoRecvSnAdditionRequest(NrEpcXnSapUser::SnAdditionRequestParams params)
+{
+    NS_LOG_FUNCTION(this);
+    NS_LOG_LOGIC("Recv Xn message: S-NODE ADDITION REQUEST (ignored)");
+}
+
+void
+NrGnbRrc::DoRecvSnAdditionRequestAck(NrEpcXnSapUser::SnAdditionRequestAckParams params)
+{
+    NS_LOG_FUNCTION(this);
+    NS_LOG_LOGIC("Recv Xn message: S-NODE ADDITION REQUEST ACKNOWLEDGE (ignored)");
 }
 
 uint16_t
@@ -3633,6 +4800,37 @@ NrGnbRrc::DoSetNumberOfComponentCarriers(uint16_t numberOfComponentCarriers)
 }
 
 void
+NrGnbRrc::DoTriggerConditionalHandover(uint16_t rnti,
+                                       uint16_t candidateCellId,
+                                       std::vector<std::vector<uint8_t>> condMeasIds,
+                                       bool attemptCondReconfig,
+                                       uint8_t maxCandidates)
+{
+    NS_LOG_FUNCTION(this << rnti << candidateCellId);
+    if (!HasUeManager(rnti) || HasCellId(candidateCellId))
+    {
+        return;
+    }
+    if (m_xnNeighbourCellIds.count(candidateCellId) == 0)
+    {
+        NS_LOG_LOGIC(this << " no Xn interface to cell " << candidateCellId
+                          << ": it cannot be a conditional handover candidate");
+        return;
+    }
+    if (m_anrSapProvider != nullptr &&
+        (m_anrSapProvider->GetNoHo(candidateCellId) || m_anrSapProvider->GetNoXn(candidateCellId)))
+    {
+        NS_LOG_LOGIC(this << " conditional handover to cell " << candidateCellId
+                          << " is not allowed by ANR");
+        return;
+    }
+    GetUeManager(rnti)->PrepareConditionalHandover(candidateCellId,
+                                                   condMeasIds,
+                                                   attemptCondReconfig,
+                                                   maxCandidates);
+}
+
+void
 NrGnbRrc::DoTriggerHandover(uint16_t rnti, uint16_t targetCellId)
 {
     NS_LOG_FUNCTION(this << rnti << targetCellId);
@@ -3684,13 +4882,13 @@ NrGnbRrc::ExecuteHandover(uint16_t rnti, uint16_t targetCellId)
     {
         // ensure that proper neighbour relationship exists between source and target cells
         bool noHo = m_anrSapProvider->GetNoHo(targetCellId);
-        bool noX2 = m_anrSapProvider->GetNoX2(targetCellId);
+        bool noXn = m_anrSapProvider->GetNoXn(targetCellId);
         NS_LOG_DEBUG(this << " cellId="
                           << ComponentCarrierToCellId(ueManager->GetComponentCarrierId())
                           << " targetCellId=" << targetCellId << " NRT.NoHo=" << noHo
-                          << " NRT.NoX2=" << noX2);
+                          << " NRT.NoXn=" << noXn);
 
-        if (noHo || noX2)
+        if (noHo || noXn)
         {
             isHandoverAllowed = false;
             NS_LOG_LOGIC(this << " handover to cell " << targetCellId << " is not allowed by ANR");
@@ -3757,11 +4955,11 @@ NrGnbRrc::DoSetPdschConfigDedicated(uint16_t rnti,
 }
 
 void
-NrGnbRrc::DoSendLoadInformation(NrEpcX2Sap::LoadInformationParams params)
+NrGnbRrc::DoSendLoadInformation(NrEpcXnSap::LoadInformationParams params)
 {
     NS_LOG_FUNCTION(this);
 
-    m_x2SapProvider->SendLoadInformation(params);
+    m_xnSapProvider->SendLoadInformation(params);
 }
 
 uint16_t
@@ -3814,7 +5012,7 @@ NrGnbRrc::RemoveUe(uint16_t rnti)
     NS_ASSERT_MSG(it != m_ueMap.end(), "request to remove UE info with unknown rnti " << rnti);
     uint64_t imsi = it->second->GetImsi();
     uint16_t srsCi = (*it).second->GetSrsConfigurationIndex();
-    // A context torn down with a handover still in progress leaves X2 messages in flight that
+    // A context torn down with a handover still in progress leaves Xn messages in flight that
     // name this RNTI. Keep it out of the allocation pool until the handover concludes, so a
     // late message cannot address whichever UE would otherwise have inherited it.
     NrUeManager::State state = it->second->GetState();
@@ -3831,6 +5029,11 @@ NrGnbRrc::RemoveUe(uint16_t rnti)
     // Drop any pending handover-trigger timestamp for a UE that leaves without
     // completing a handover (e.g. handover failure), so the map does not leak.
     m_handoverTriggerTime.erase(imsi);
+    // A UE that is released takes its conditional handover candidates with it: their
+    // resources in the neighbour cells are freed (TS 38.423 clause 8.2.3)
+    it->second->CancelChoCandidates(NrEpcXnSap::ProcedureCancelled, false);
+    // and its LTM candidates
+    it->second->ReleaseLtmCandidates();
     // cancel pending events
     it->second->CancelPendingEvents();
     // fire trace upon connection release
@@ -3887,9 +5090,11 @@ NrGnbRrc::GetRlcType(NrQosFlow flow)
 }
 
 void
-NrGnbRrc::AddX2Neighbour(uint16_t cellId)
+NrGnbRrc::AddXnNeighbour(uint16_t cellId)
 {
     NS_LOG_FUNCTION(this << cellId);
+
+    m_xnNeighbourCellIds.insert(cellId);
 
     if (m_anrSapProvider != nullptr)
     {

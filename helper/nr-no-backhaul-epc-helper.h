@@ -31,7 +31,7 @@ class NrEpcMmeApplication;
  *
  * This Helper will create an EPC network topology comprising of
  * three nodes: SGW, PGW and MME.
- * The X2-U, X2-C, S5 and S11 interfaces are realized over PointToPoint links.
+ * The Xn-U, Xn-C, S5 and S11 interfaces are realized over PointToPoint links.
  *
  * The S1 interface is not created. So, no backhaul network is built.
  * You have to build your own backhaul network in the simulation program.

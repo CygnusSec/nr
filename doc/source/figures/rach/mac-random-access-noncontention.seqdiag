@@ -10,7 +10,7 @@ diagram {
    GnbMac <<- Sched  [label="CSCHED_LC_CONFIG_CNF"]
    GnbMac <<- GnbRrc [label=" AllocateNcRaPreamble (T-C-RNTI)"]
    GnbMac ->> GnbRrc [label="rach preamble id"]
-   UeRrc <<- GnbRrc [label="rach preamble id (e.g., within handoverCommand inside X2 HO REQ ACK"]
+   UeRrc <<- GnbRrc [label="rach preamble id (e.g., within handoverCommand inside Xn HO REQ ACK"]
    UeRrc ->> UeMac [label="StartNonContentionBasedRandomAccessProcedure"]
    UeMac ->> UeMac [label="start RAR timeout"]
    UeMac ->> UePhy [label="SendRachPreamble"]

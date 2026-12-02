@@ -20,12 +20,12 @@ diagram {
    SrcGnb <<- Sgw [label="[S1-U] GTP-U (DL)"]
    Ue <<- SrcGnb [label="DL IP data (radio)"]
 
-   === X2 handover: X2 + S1 path switch + S11/S5 ===
-   SrcGnb ->> TgtGnb [label="[X2-C] HO Request"]
-   SrcGnb <<- TgtGnb [label="[X2-C] HO Request Ack"]
+   === Xn handover: Xn + S1 path switch + S11/S5 ===
+   SrcGnb ->> TgtGnb [label="[Xn-C] HO Request"]
+   SrcGnb <<- TgtGnb [label="[Xn-C] HO Request Ack"]
    Ue <<- SrcGnb [label="RRC reconfig = HO cmd"]
-   SrcGnb ->> TgtGnb [label="[X2-C] SN Status Xfer"]
-   SrcGnb ->> TgtGnb [label="[X2-U] DL forwarding"]
+   SrcGnb ->> TgtGnb [label="[Xn-C] SN Status Xfer"]
+   SrcGnb ->> TgtGnb [label="[Xn-U] DL forwarding"]
    Ue ->> TgtGnb [label="RACH + reconfig done"]
    TgtGnb ->> Mme [label="[S1-MME] Path Switch Req"]
    Mme ->> Sgw [label="[S11] Modify Flow Req"]
@@ -33,7 +33,7 @@ diagram {
    Sgw <<- Pgw [label="[S5] Modify Flow Rsp"]
    Mme <<- Sgw [label="[S11] Modify Flow Rsp"]
    TgtGnb <<- Mme [label="[S1-MME] Path Switch Ack"]
-   TgtGnb ->> SrcGnb [label="[X2-C] UE Ctxt Release"]
+   TgtGnb ->> SrcGnb [label="[Xn-C] UE Ctxt Release"]
 
    === Release: S1-MME + S11 + S5 ===
    TgtGnb ->> Ue [label="RRC release (radio)"]

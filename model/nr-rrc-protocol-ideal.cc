@@ -403,7 +403,7 @@ NrGnbRrcProtocolIdeal::DoSendRrcConnectionReject(uint16_t rnti, NrRrcSap::RrcCon
  * information elements, so encoding all of them would defeat the
  * purpose of NrGnbRrcProtocolIdeal. The workaround is to store the
  * actual message in a global map, so that then we can just encode the
- * key in a header and send that between gNBs over X2.
+ * key in a header and send that between gNBs over Xn.
  *
  */
 

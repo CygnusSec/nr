@@ -69,8 +69,8 @@ class NR_EXPORT NrEpcGnbS1SapProvider
 
     /**
      * Release UE context at the S1 Application of the source gNB after
-     * reception of the UE CONTEXT RELEASE X2 message from the target gNB
-     * during X2-based handover
+     * reception of the UE CONTEXT RELEASE Xn message from the target gNB
+     * during Xn-based handover
      *
      * @param rnti RNTI
      */
