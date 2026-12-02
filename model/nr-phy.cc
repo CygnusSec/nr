@@ -780,13 +780,16 @@ NrPhy::PushBackSlotAllocInfo(const SlotAllocInfo& slotAllocInfo)
         NS_LOG_DEBUG("Pushing allocation at the end of the list");
     }
 
-    std::stringstream output;
-
-    for (const auto& alloc : m_slotAllocInfo)
+    // Formatting every pending allocation is costly: only when it is logged.
+    if (g_log.IsEnabled(LOG_DEBUG))
     {
-        output << alloc;
+        std::stringstream output;
+        for (const auto& alloc : m_slotAllocInfo)
+        {
+            output << alloc;
+        }
+        NS_LOG_DEBUG(output.str());
     }
-    NS_LOG_DEBUG(output.str());
 }
 
 void
