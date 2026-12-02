@@ -804,6 +804,7 @@ class NR_EXPORT NrRrcConnectionReconfigurationCompleteHeader : public NrRrcUlDcc
 
   private:
     uint8_t m_rrcTransactionIdentifier{0}; ///< RRC transaction identifier
+    uint8_t m_appliedLtmCandidateId{0};    ///< appliedLTM-CandidateId, 0 if absent
 };
 
 /**
@@ -922,6 +923,18 @@ class NR_EXPORT NrRrcConnectionReconfigurationHeader : public NrRrcDlDcchMessage
      */
     std::list<uint8_t> GetDrbToReleaseList() const;
 
+    /**
+     * Getter for m_haveConditionalReconfiguration
+     * @return whether conditionalReconfiguration is present
+     */
+    bool GetHaveConditionalReconfiguration() const;
+
+    /**
+     * Getter for m_conditionalReconfiguration
+     * @return the conditionalReconfiguration
+     */
+    NrRrcSap::ConditionalReconfiguration GetConditionalReconfiguration() const;
+
   private:
     uint8_t m_rrcTransactionIdentifier;                  ///< RRC transaction identifier
     bool m_haveMeasConfig;                               ///< have measure config?
@@ -933,7 +946,14 @@ class NR_EXPORT NrRrcConnectionReconfigurationHeader : public NrRrcDlDcchMessage
         m_radioResourceConfigDedicated; ///< the radio resource config dedicated
     bool m_haveNonCriticalExtension;    ///< Have non-critical extension
     NrRrcSap::NonCriticalExtensionConfiguration
-        m_nonCriticalExtension; ///< the non-critical extension
+        m_nonCriticalExtension;                   ///< the non-critical extension
+    bool m_dapsSourceRelease{false};              ///< daps-SourceRelease (TS 38.331 clause 5.3.5.3)
+    bool m_haveConditionalReconfiguration{false}; ///< have conditionalReconfiguration?
+    /// conditionalReconfiguration (TS 38.331 clauses 5.3.5.13 and 6.3.2)
+    NrRrcSap::ConditionalReconfiguration m_conditionalReconfiguration;
+    bool m_haveLtmConfig{false};     ///< ltm-Config set to setup
+    NrRrcSap::LtmConfig m_ltmConfig; ///< ltm-Config (TS 38.331 clauses 5.3.5.18 and 6.3.2)
+    bool m_ltmConfigRelease{false};  ///< ltm-Config set to release
 };
 
 /**

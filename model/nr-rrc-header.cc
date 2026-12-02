@@ -360,6 +360,10 @@ NrRrcAsn1Header::SerializeDrbToAddModList(std::list<NrRrcSap::DrbToAddMod> drbTo
 
         // Serialize logicalChannelConfig
         SerializeLogicalChannelConfig(it->logicalChannelConfig);
+
+        // Serialize the DAPS handover flag (daps-Config of TS 38.331). Trailing
+        // boolean per DRB item.
+        SerializeBoolean(it->dapsHandover);
     }
 }
 
@@ -1741,6 +1745,10 @@ NrRrcAsn1Header::SerializeMeasConfig(NrRrcSap::MeasConfig measConfig) const
             default:
                 SerializeEnum(8, 7);
             }
+
+            // reportType condTriggerConfig (CondTriggerConfig-r16, TS 38.331 clause 6.3.2),
+            // carried as a trailing boolean of the report configuration
+            SerializeBoolean(it->reportConfigEutra.condTriggerConfig);
         }
     }
 
@@ -2678,6 +2686,11 @@ NrRrcAsn1Header::DeserializeDrbToAddModList(std::list<NrRrcSap::DrbToAddMod>* dr
             bIterator =
                 DeserializeLogicalChannelConfig(&drbToAddMod.logicalChannelConfig, bIterator);
         }
+
+        // Deserialize the trailing DAPS handover flag.
+        bool dapsHandover = false;
+        bIterator = DeserializeBoolean(&dapsHandover, bIterator);
+        drbToAddMod.dapsHandover = dapsHandover;
 
         drbToAddModList->insert(drbToAddModList->end(), drbToAddMod);
     }
@@ -4744,6 +4757,10 @@ NrRrcAsn1Header::DeserializeMeasConfig(NrRrcSap::MeasConfig* measConfig, Buffer:
                 default:
                     elem.reportConfigEutra.reportAmount = 0;
                 }
+
+                // reportType condTriggerConfig
+                bIterator =
+                    DeserializeBoolean(&elem.reportConfigEutra.condTriggerConfig, bIterator);
             }
 
             if (reportConfigChoice == 1)
@@ -5520,6 +5537,10 @@ NrRrcConnectionReconfigurationCompleteHeader::PreSerialize() const
     // Choose criticalExtensionsFuture
     SerializeSequence(std::bitset<0>(), false);
 
+    // appliedLTM-CandidateId (Rel-18, RRCReconfigurationComplete-v1800-IEs of TS 38.331 clause
+    // 6.2.2), carried as a trailing field, 0 if absent
+    SerializeInteger(m_appliedLtmCandidateId, 0, NrRrcSap::MAX_NROF_LTM_CONFIGS);
+
     // Finish serialization
     FinalizeSerialization();
 }
@@ -5549,6 +5570,9 @@ NrRrcConnectionReconfigurationCompleteHeader::Deserialize(Buffer::Iterator bIter
         // ...
     }
 
+    bIterator = DeserializeInteger(&n, 0, NrRrcSap::MAX_NROF_LTM_CONFIGS, bIterator);
+    m_appliedLtmCandidateId = n;
+
     return GetSerializedSize();
 }
 
@@ -5556,6 +5580,7 @@ void
 NrRrcConnectionReconfigurationCompleteHeader::Print(std::ostream& os) const
 {
     os << "rrcTransactionIdentifier: " << (int)m_rrcTransactionIdentifier << std::endl;
+    os << "appliedLtmCandidateId: " << (int)m_appliedLtmCandidateId << std::endl;
 }
 
 void
@@ -5563,6 +5588,7 @@ NrRrcConnectionReconfigurationCompleteHeader::SetMessage(
     NrRrcSap::RrcConnectionReconfigurationCompleted msg)
 {
     m_rrcTransactionIdentifier = msg.rrcTransactionIdentifier;
+    m_appliedLtmCandidateId = msg.appliedLtmCandidateId;
     m_isDataSerialized = false;
 }
 
@@ -5571,6 +5597,7 @@ NrRrcConnectionReconfigurationCompleteHeader::GetMessage() const
 {
     NrRrcSap::RrcConnectionReconfigurationCompleted msg;
     msg.rrcTransactionIdentifier = m_rrcTransactionIdentifier;
+    msg.appliedLtmCandidateId = m_appliedLtmCandidateId;
     return msg;
 }
 
@@ -5723,6 +5750,124 @@ NrRrcConnectionReconfigurationHeader::PreSerialize() const
 
         SerializeNonCriticalExtensionConfiguration(
             m_nonCriticalExtension); // Serializing RRCConnectionReconfiguration-r8-IEs
+    }
+
+    // daps-SourceRelease (Rel-16, RRCReconfiguration-v1610-IEs of TS 38.331 clause 6.2.2),
+    // carried as a trailing boolean of the message
+    SerializeBoolean(m_dapsSourceRelease);
+
+    // conditionalReconfiguration (Rel-16, RRCReconfiguration-v1610-IEs of TS 38.331 clause
+    // 6.2.2, ConditionalReconfiguration-r16 of clause 6.3.2), carried as a trailing field with
+    // a leading presence flag
+    SerializeBoolean(m_haveConditionalReconfiguration);
+    if (m_haveConditionalReconfiguration)
+    {
+        const auto& cr = m_conditionalReconfiguration;
+        SerializeBoolean(cr.attemptCondReconfig);
+        NS_ASSERT_MSG(cr.condReconfigToRemoveList.size() <= NrRrcSap::MAX_NROF_COND_CELLS &&
+                          cr.condReconfigToAddModList.size() <= NrRrcSap::MAX_NROF_COND_CELLS,
+                      "more than maxNrofCondCells conditional reconfigurations");
+        SerializeInteger(cr.condReconfigToRemoveList.size(), 0, NrRrcSap::MAX_NROF_COND_CELLS);
+        for (uint8_t condReconfigId : cr.condReconfigToRemoveList)
+        {
+            SerializeInteger(condReconfigId, 1, NrRrcSap::MAX_NROF_COND_CELLS);
+        }
+        SerializeInteger(cr.condReconfigToAddModList.size(), 0, NrRrcSap::MAX_NROF_COND_CELLS);
+        for (const auto& entry : cr.condReconfigToAddModList)
+        {
+            SerializeInteger(entry.condReconfigId, 1, NrRrcSap::MAX_NROF_COND_CELLS);
+            // condExecutionCond: SEQUENCE (SIZE (1..2)) OF MeasId, size 0 if absent
+            NS_ASSERT_MSG(entry.condExecutionCond.size() <= 2,
+                          "condExecutionCond holds at most two MeasId");
+            SerializeInteger(entry.condExecutionCond.size(), 0, 2);
+            for (uint8_t measId : entry.condExecutionCond)
+            {
+                SerializeInteger(measId, 1, MAX_MEAS_ID);
+            }
+            // condRRCReconfig: OCTET STRING (CONTAINING RRCReconfiguration)
+            SerializeBoolean(entry.condRrcReconfig != nullptr);
+            if (entry.condRrcReconfig)
+            {
+                NrRrcConnectionReconfigurationHeader contained;
+                contained.SetMessage(*entry.condRrcReconfig);
+                Buffer containedBuffer;
+                containedBuffer.AddAtStart(contained.GetSerializedSize());
+                contained.Serialize(containedBuffer.Begin());
+                NS_ASSERT_MSG(containedBuffer.GetSize() <= 65535, "condRRCReconfig too large");
+                SerializeInteger(containedBuffer.GetSize(), 0, 65535);
+                Buffer::Iterator octet = containedBuffer.Begin();
+                for (uint32_t k = 0; k < containedBuffer.GetSize(); k++)
+                {
+                    SerializeInteger(octet.ReadU8(), 0, 255);
+                }
+            }
+        }
+    }
+
+    // ltm-Config (Rel-18, RRCReconfiguration-v1800-IEs of TS 38.331 clause 6.2.2, LTM-Config-r18
+    // of clause 6.3.2), carried as a trailing field: 0 absent, 1 setup, 2 release
+    SerializeInteger(m_haveLtmConfig ? 1 : (m_ltmConfigRelease ? 2 : 0), 0, 2);
+    if (m_haveLtmConfig)
+    {
+        const auto& lc = m_ltmConfig;
+        NS_ASSERT_MSG(lc.ltmCandidateToReleaseList.size() <= NrRrcSap::MAX_NROF_LTM_CONFIGS &&
+                          lc.ltmCandidateToAddModList.size() <= NrRrcSap::MAX_NROF_LTM_CONFIGS,
+                      "more than maxNrofLTM-Configs LTM candidate configurations");
+        SerializeBoolean(lc.haveLtmServingCellNoResetId);
+        if (lc.haveLtmServingCellNoResetId)
+        {
+            SerializeInteger(lc.ltmServingCellNoResetId, 1, NrRrcSap::MAX_NROF_LTM_CONFIGS + 1);
+        }
+        SerializeInteger(lc.l1ReportPeriodMs, 0, 65535);
+        SerializeBoolean(lc.attemptLtmSwitch);
+        SerializeBoolean(lc.haveLtmServingCellNoSecurityChangeId);
+        if (lc.haveLtmServingCellNoSecurityChangeId)
+        {
+            SerializeInteger(lc.ltmServingCellNoSecurityChangeId,
+                             1,
+                             NrRrcSap::MAX_NROF_LTM_CONFIGS + 1);
+        }
+        SerializeInteger(lc.ltmCandidateToReleaseList.size(), 0, NrRrcSap::MAX_NROF_LTM_CONFIGS);
+        for (uint8_t ltmCandidateId : lc.ltmCandidateToReleaseList)
+        {
+            SerializeInteger(ltmCandidateId, 1, NrRrcSap::MAX_NROF_LTM_CONFIGS);
+        }
+        SerializeInteger(lc.ltmCandidateToAddModList.size(), 0, NrRrcSap::MAX_NROF_LTM_CONFIGS);
+        for (const auto& candidate : lc.ltmCandidateToAddModList)
+        {
+            SerializeInteger(candidate.ltmCandidateId, 1, NrRrcSap::MAX_NROF_LTM_CONFIGS);
+            SerializeInteger(candidate.ltmCandidatePci, 0, 1007);
+            SerializeBoolean(candidate.haveEarlyUlSyncConfig);
+            SerializeBoolean(candidate.haveLtmNoResetId);
+            if (candidate.haveLtmNoResetId)
+            {
+                SerializeInteger(candidate.ltmNoResetId, 1, NrRrcSap::MAX_NROF_LTM_CONFIGS + 1);
+            }
+            SerializeBoolean(candidate.haveLtmNoSecurityChangeId);
+            if (candidate.haveLtmNoSecurityChangeId)
+            {
+                SerializeInteger(candidate.ltmNoSecurityChangeId,
+                                 1,
+                                 NrRrcSap::MAX_NROF_LTM_CONFIGS + 1);
+            }
+            // ltm-CandidateConfig: OCTET STRING (CONTAINING RRCReconfiguration)
+            SerializeBoolean(candidate.ltmCandidateConfig != nullptr);
+            if (candidate.ltmCandidateConfig)
+            {
+                NrRrcConnectionReconfigurationHeader contained;
+                contained.SetMessage(*candidate.ltmCandidateConfig);
+                Buffer containedBuffer;
+                containedBuffer.AddAtStart(contained.GetSerializedSize());
+                contained.Serialize(containedBuffer.Begin());
+                NS_ASSERT_MSG(containedBuffer.GetSize() <= 65535, "ltm-CandidateConfig too large");
+                SerializeInteger(containedBuffer.GetSize(), 0, 65535);
+                Buffer::Iterator octet = containedBuffer.Begin();
+                for (uint32_t k = 0; k < containedBuffer.GetSize(); k++)
+                {
+                    SerializeInteger(octet.ReadU8(), 0, 255);
+                }
+            }
+        }
     }
 
     // Finish serialization
@@ -5888,6 +6033,154 @@ NrRrcConnectionReconfigurationHeader::Deserialize(Buffer::Iterator bIterator)
                 bIterator =
                     DeserializeNonCriticalExtensionConfig(&m_nonCriticalExtension, bIterator);
                 // ...
+            }
+
+            // daps-SourceRelease
+            bIterator = DeserializeBoolean(&m_dapsSourceRelease, bIterator);
+
+            // conditionalReconfiguration
+            bIterator = DeserializeBoolean(&m_haveConditionalReconfiguration, bIterator);
+            m_conditionalReconfiguration = NrRrcSap::ConditionalReconfiguration();
+            if (m_haveConditionalReconfiguration)
+            {
+                auto& cr = m_conditionalReconfiguration;
+                bIterator = DeserializeBoolean(&cr.attemptCondReconfig, bIterator);
+                int numToRemove;
+                bIterator =
+                    DeserializeInteger(&numToRemove, 0, NrRrcSap::MAX_NROF_COND_CELLS, bIterator);
+                for (int k = 0; k < numToRemove; k++)
+                {
+                    bIterator = DeserializeInteger(&n, 1, NrRrcSap::MAX_NROF_COND_CELLS, bIterator);
+                    cr.condReconfigToRemoveList.push_back(n);
+                }
+                int numToAddMod;
+                bIterator =
+                    DeserializeInteger(&numToAddMod, 0, NrRrcSap::MAX_NROF_COND_CELLS, bIterator);
+                for (int k = 0; k < numToAddMod; k++)
+                {
+                    NrRrcSap::CondReconfigToAddMod entry;
+                    bIterator = DeserializeInteger(&n, 1, NrRrcSap::MAX_NROF_COND_CELLS, bIterator);
+                    entry.condReconfigId = n;
+                    int numMeasIds;
+                    bIterator = DeserializeInteger(&numMeasIds, 0, 2, bIterator);
+                    for (int m = 0; m < numMeasIds; m++)
+                    {
+                        bIterator = DeserializeInteger(&n, 1, MAX_MEAS_ID, bIterator);
+                        entry.condExecutionCond.push_back(n);
+                    }
+                    bool haveCondRrcReconfig;
+                    bIterator = DeserializeBoolean(&haveCondRrcReconfig, bIterator);
+                    if (haveCondRrcReconfig)
+                    {
+                        int containedSize;
+                        bIterator = DeserializeInteger(&containedSize, 0, 65535, bIterator);
+                        Buffer containedBuffer;
+                        containedBuffer.AddAtStart(containedSize);
+                        Buffer::Iterator octet = containedBuffer.Begin();
+                        for (int b = 0; b < containedSize; b++)
+                        {
+                            bIterator = DeserializeInteger(&n, 0, 255, bIterator);
+                            octet.WriteU8(n);
+                        }
+                        NrRrcConnectionReconfigurationHeader contained;
+                        contained.Deserialize(containedBuffer.Begin());
+                        entry.condRrcReconfig =
+                            std::make_shared<const NrRrcSap::RrcConnectionReconfiguration>(
+                                contained.GetMessage());
+                    }
+                    cr.condReconfigToAddModList.push_back(entry);
+                }
+            }
+
+            // ltm-Config
+            int ltmConfigChoice;
+            bIterator = DeserializeInteger(&ltmConfigChoice, 0, 2, bIterator);
+            m_haveLtmConfig = ltmConfigChoice == 1;
+            m_ltmConfigRelease = ltmConfigChoice == 2;
+            m_ltmConfig = NrRrcSap::LtmConfig();
+            if (m_haveLtmConfig)
+            {
+                auto& lc = m_ltmConfig;
+                bIterator = DeserializeBoolean(&lc.haveLtmServingCellNoResetId, bIterator);
+                if (lc.haveLtmServingCellNoResetId)
+                {
+                    bIterator =
+                        DeserializeInteger(&n, 1, NrRrcSap::MAX_NROF_LTM_CONFIGS + 1, bIterator);
+                    lc.ltmServingCellNoResetId = n;
+                }
+                bIterator = DeserializeInteger(&n, 0, 65535, bIterator);
+                lc.l1ReportPeriodMs = n;
+                bIterator = DeserializeBoolean(&lc.attemptLtmSwitch, bIterator);
+                bIterator = DeserializeBoolean(&lc.haveLtmServingCellNoSecurityChangeId, bIterator);
+                if (lc.haveLtmServingCellNoSecurityChangeId)
+                {
+                    bIterator =
+                        DeserializeInteger(&n, 1, NrRrcSap::MAX_NROF_LTM_CONFIGS + 1, bIterator);
+                    lc.ltmServingCellNoSecurityChangeId = n;
+                }
+                int numToRelease;
+                bIterator =
+                    DeserializeInteger(&numToRelease, 0, NrRrcSap::MAX_NROF_LTM_CONFIGS, bIterator);
+                for (int k = 0; k < numToRelease; k++)
+                {
+                    bIterator =
+                        DeserializeInteger(&n, 1, NrRrcSap::MAX_NROF_LTM_CONFIGS, bIterator);
+                    lc.ltmCandidateToReleaseList.push_back(n);
+                }
+                int numCandidates;
+                bIterator = DeserializeInteger(&numCandidates,
+                                               0,
+                                               NrRrcSap::MAX_NROF_LTM_CONFIGS,
+                                               bIterator);
+                for (int k = 0; k < numCandidates; k++)
+                {
+                    NrRrcSap::LtmCandidate candidate;
+                    bIterator =
+                        DeserializeInteger(&n, 1, NrRrcSap::MAX_NROF_LTM_CONFIGS, bIterator);
+                    candidate.ltmCandidateId = n;
+                    bIterator = DeserializeInteger(&n, 0, 1007, bIterator);
+                    candidate.ltmCandidatePci = n;
+                    bIterator = DeserializeBoolean(&candidate.haveEarlyUlSyncConfig, bIterator);
+                    bIterator = DeserializeBoolean(&candidate.haveLtmNoResetId, bIterator);
+                    if (candidate.haveLtmNoResetId)
+                    {
+                        bIterator = DeserializeInteger(&n,
+                                                       1,
+                                                       NrRrcSap::MAX_NROF_LTM_CONFIGS + 1,
+                                                       bIterator);
+                        candidate.ltmNoResetId = n;
+                    }
+                    bIterator = DeserializeBoolean(&candidate.haveLtmNoSecurityChangeId, bIterator);
+                    if (candidate.haveLtmNoSecurityChangeId)
+                    {
+                        bIterator = DeserializeInteger(&n,
+                                                       1,
+                                                       NrRrcSap::MAX_NROF_LTM_CONFIGS + 1,
+                                                       bIterator);
+                        candidate.ltmNoSecurityChangeId = n;
+                    }
+                    bool haveCandidateConfig;
+                    bIterator = DeserializeBoolean(&haveCandidateConfig, bIterator);
+                    if (haveCandidateConfig)
+                    {
+                        int containedSize;
+                        bIterator = DeserializeInteger(&containedSize, 0, 65535, bIterator);
+                        Buffer containedBuffer;
+                        containedBuffer.AddAtStart(containedSize);
+                        Buffer::Iterator octet = containedBuffer.Begin();
+                        for (int b = 0; b < containedSize; b++)
+                        {
+                            bIterator = DeserializeInteger(&n, 0, 255, bIterator);
+                            octet.WriteU8(n);
+                        }
+                        NrRrcConnectionReconfigurationHeader contained;
+                        contained.Deserialize(containedBuffer.Begin());
+                        candidate.ltmCandidateConfig =
+                            std::make_shared<const NrRrcSap::RrcConnectionReconfiguration>(
+                                contained.GetMessage());
+                    }
+                    lc.ltmCandidateToAddModList.push_back(candidate);
+                }
             }
         }
     }
@@ -6200,6 +6493,12 @@ NrRrcConnectionReconfigurationHeader::SetMessage(NrRrcSap::RrcConnectionReconfig
     m_radioResourceConfigDedicated = msg.radioResourceConfigDedicated;
     m_haveNonCriticalExtension = msg.haveNonCriticalExtension;
     m_nonCriticalExtension = msg.nonCriticalExtension;
+    m_dapsSourceRelease = msg.dapsSourceRelease;
+    m_haveConditionalReconfiguration = msg.haveConditionalReconfiguration;
+    m_conditionalReconfiguration = msg.conditionalReconfiguration;
+    m_haveLtmConfig = msg.haveLtmConfig;
+    m_ltmConfig = msg.ltmConfig;
+    m_ltmConfigRelease = msg.ltmConfigRelease;
 
     m_isDataSerialized = false;
 }
@@ -6218,8 +6517,26 @@ NrRrcConnectionReconfigurationHeader::GetMessage() const
     msg.radioResourceConfigDedicated = m_radioResourceConfigDedicated;
     msg.haveNonCriticalExtension = m_haveNonCriticalExtension;
     msg.nonCriticalExtension = m_nonCriticalExtension;
+    msg.dapsSourceRelease = m_dapsSourceRelease;
+    msg.haveConditionalReconfiguration = m_haveConditionalReconfiguration;
+    msg.conditionalReconfiguration = m_conditionalReconfiguration;
+    msg.haveLtmConfig = m_haveLtmConfig;
+    msg.ltmConfig = m_ltmConfig;
+    msg.ltmConfigRelease = m_ltmConfigRelease;
 
     return msg;
+}
+
+bool
+NrRrcConnectionReconfigurationHeader::GetHaveConditionalReconfiguration() const
+{
+    return m_haveConditionalReconfiguration;
+}
+
+NrRrcSap::ConditionalReconfiguration
+NrRrcConnectionReconfigurationHeader::GetConditionalReconfiguration() const
+{
+    return m_conditionalReconfiguration;
 }
 
 uint8_t
