@@ -91,18 +91,22 @@ if(${ENABLE_EIGEN})
                         ${libflow-monitor}
     )
   endforeach()
-  set(source_files
-      cttc-nr-mimo-demo.cc
-      mimo-sim-helpers/cttc-mimo-simple-db-helper.cc
-  )
-  build_lib_example(
-    NAME cttc-nr-mimo-demo
-    SOURCE_FILES ${source_files}
-    LIBRARIES_TO_LINK
-      ${libnr}
-      ${libflow-monitor}
-      ${SQLite3_LIBRARIES}
-  )
+  if(${ENABLE_SQLITE})
+    set(source_files
+        cttc-nr-mimo-demo.cc
+        mimo-sim-helpers/cttc-mimo-simple-db-helper.cc
+    )
+    build_lib_example(
+      NAME cttc-nr-mimo-demo
+      SOURCE_FILES ${source_files}
+      LIBRARIES_TO_LINK
+        ${libnr}
+        ${libflow-monitor}
+        ${SQLite3_LIBRARIES}
+    )
+  else()
+    message(WARNING "cttc-nr-mimo-demo requires sqlite")
+  endif()
 endif()
 
 if(NOT
