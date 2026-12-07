@@ -22,6 +22,17 @@ else()
   set(eigen_tests)
 endif()
 
+set(sqlite_headers)
+set(sqlite_tests)
+if(${ENABLE_SQLITE})
+  set(sqlite_headers
+      helper/nr-sqlite-stats-table.h
+  )
+  set(sqlite_tests
+      test/nr-test-sqlite-stats-table.cc
+  )
+endif()
+
 set(opengym_sources)
 set(opengym_headers)
 set(opengym_tests)
@@ -248,6 +259,7 @@ set(source_files
 
 set(header_files
     ${opengym_headers}
+    ${sqlite_headers}
     helper/beamforming-helper-base.h
     helper/cc-bwp-helper.h
     helper/file-scenario-helper.h
@@ -270,7 +282,6 @@ set(header_files
     helper/nr-point-to-point-epc-helper.h
     helper/nr-radio-environment-map-helper.h
     helper/nr-spectrum-value-helper.h
-    helper/nr-sqlite-stats-table.h
     helper/nr-stats-calculator.h
     helper/realistic-beamforming-helper.h
     helper/scenario-parameters.h
@@ -472,6 +483,7 @@ set(header_files
 set(test_sources
     ${eigen_tests}
     ${opengym_tests}
+    ${sqlite_tests}
     test/nr-amc-tb-size-test.cc
     test/nr-antenna-3gpp-model-conf.cc
     test/nr-cc-bwp-configuration.cc
@@ -545,7 +557,6 @@ set(test_sources
     test/nr-test-sched-temporal-fairness.cc
     test/nr-test-sched.cc
     test/nr-test-sfnsf.cc
-    test/nr-test-sqlite-stats-table.cc
     test/nr-test-subband.cc
     test/nr-test-tdd-ul-dl-regression.cc
     test/nr-test-timings.cc
