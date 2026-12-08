@@ -281,6 +281,7 @@ NrRlcAm::DoNotifyTxOpportunity(NrMacSapUser::TxOpportunityParameters txOpParams)
         m_statusProhibitTimer = Simulator::Schedule(m_statusProhibitTimerValue,
                                                     &NrRlcAm::ExpireStatusProhibitTimer,
                                                     this);
+        ReportRemainingData();
         return;
     }
     else if (m_retxBufferSize > 0)
@@ -409,6 +410,7 @@ NrRlcAm::DoNotifyTxOpportunity(NrMacSapUser::TxOpportunityParameters txOpParams)
 
                     NS_LOG_LOGIC("retxBufferSize = " << m_retxBufferSize);
 
+                    ReportRemainingData();
                     return;
                 }
                 else
@@ -780,6 +782,8 @@ NrRlcAm::DoNotifyTxOpportunity(NrMacSapUser::TxOpportunityParameters txOpParams)
     params.componentCarrierId = txOpParams.componentCarrierId;
 
     m_macSapProvider->TransmitPdu(params);
+
+    ReportRemainingData();
 }
 
 void
@@ -1493,6 +1497,19 @@ void
 NrRlcAm::ExpireStatusProhibitTimer()
 {
     NS_LOG_FUNCTION(this);
+}
+
+void
+NrRlcAm::ReportRemainingData()
+{
+    // What a transmission opportunity left is RLC data volume (3GPP TS 38.322, clause 5.5), so
+    // the entity reports it to the MAC at once instead of waiting for the next SDU or for the BSR
+    // timer. Data is left when a STATUS PDU, which has priority over data PDUs (clause 5.2.3.1.1),
+    // takes an opportunity granted for the data, and when a PDU leaves the rest of a segmented SDU.
+    if (m_txonBufferSize > 0 || m_retxBufferSize > 0)
+    {
+        DoTransmitBufferStatusReport();
+    }
 }
 
 void

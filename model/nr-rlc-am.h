@@ -97,6 +97,13 @@ class NR_EXPORT NrRlcAm : public NrRlc
      */
     void DoTransmitBufferStatusReport();
 
+    /**
+     * Report to the MAC the data that a transmission opportunity left in the buffers: the SDUs
+     * not yet in a PDU and the PDUs pending for retransmission, which are RLC data volume (3GPP
+     * TS 38.322, clause 5.5).
+     */
+    void ReportRemainingData();
+
   private:
     /// Grant the STATUS PDU robustness test access to private transmit window state
     friend class NrRlcAmStaleStatusTestCase;

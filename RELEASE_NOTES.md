@@ -251,6 +251,16 @@ Bugs fixed
   practically lost. The rate below the floor is now credited as a repetition
   gain of the effective SINR (``NrEesmIr::CreditRateBelowModulationFloor``,
   enabled by default).
+- Fixed ``NrRlcAm`` deviating from 3GPP TS 38.322 clause 5.5, which counts the
+  data that a transmission opportunity leaves in the buffers as RLC data volume
+  for buffer status reporting. A STATUS PDU, which has priority over data PDUs
+  (clause 5.2.3.1.1), could take an opportunity granted for the data, and the
+  data then waited for the next SDU or, at most, for
+  ``NrRlcAm::BufferStatusReportTimer`` (20 ms by default) before being reported.
+  This delayed the messages of the real RRC protocol, which SRB1 carries over
+  RLC AM, and the data of radio bearers in RLC AM. The entity now reports its
+  buffer status after each PDU it hands to the MAC. Covered by a new case of the
+  ``nr-test-rlc-am-status`` test suite.
 - Fixed ``NrRlcUm`` losing SDUs with ``OutOfOrderDelivery`` enabled. The PDUs
   were reassembled in their arrival order by the in-order reassembly, which
   takes an SN gap as a loss: every PDU overtaken by another, as by a HARQ
