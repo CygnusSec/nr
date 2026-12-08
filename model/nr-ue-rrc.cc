@@ -1055,6 +1055,18 @@ NrUeRrc::DoStartCellSelection()
 }
 
 void
+NrUeRrc::FollowPrimaryDlWithUl()
+{
+    // TDD: the UL is on the primary DL carrier. Not onto a DL-only carrier
+    // (the DL of an FDD pair), whose cell receives on its own UL carrier.
+    auto ulCapableIt = m_bwpUlCapable.find(GetPrimaryDlIndex());
+    if (ulCapableIt == m_bwpUlCapable.end() || ulCapableIt->second)
+    {
+        SetPrimaryUlIndex(GetPrimaryDlIndex());
+    }
+}
+
+void
 NrUeRrc::CampOnGnb(uint16_t cellId, uint32_t arfcn)
 {
     m_cellId = cellId;
@@ -1062,6 +1074,7 @@ NrUeRrc::CampOnGnb(uint16_t cellId, uint32_t arfcn)
     TrackCellArfcn(cellId, arfcn);
     auto bwpId = GetArfcnBwpId(arfcn);
     SetPrimaryDlIndex(bwpId);
+    FollowPrimaryDlWithUl();
     m_cphySapProvider.at(bwpId)->SetNumerology(0);
     m_cphySapProvider.at(bwpId)->SynchronizeWithGnb(m_cellId, m_initDlArfcn);
     m_cmacSapProvider.at(GetPrimaryUlIndex())->RegisterToGnb(m_cellId);
@@ -1306,16 +1319,10 @@ NrUeRrc::DoReportUeMeasurements(NrUeCphySapUser::UeMeasurementsParameters params
 
     // layer 3 filtering does not apply in IDLE mode
     bool useLayer3Filtering = (m_state == CONNECTED_NORMALLY);
-    bool triggering = true;
     for (auto newMeasIt = params.m_ueMeasurementsList.begin();
          newMeasIt != params.m_ueMeasurementsList.end();
          ++newMeasIt)
     {
-        if (params.m_componentCarrierId != 0)
-        {
-            triggering = false; // report is triggered only when an event is on the primary carrier
-            // in this case the measurement received is related to secondary carriers
-        }
         SaveUeMeasurements(newMeasIt->m_cellId,
                            newMeasIt->m_rsrp,
                            newMeasIt->m_rsrq,
@@ -1330,11 +1337,19 @@ NrUeRrc::DoReportUeMeasurements(NrUeCphySapUser::UeMeasurementsParameters params
     }
     else
     {
-        if (triggering)
+        // The measurements of a carrier evaluate the measurement identities
+        // of its frequency (found by ARFCN: the UE's carriers need not be in
+        // the order of any cell's); those of the primary carrier, which
+        // update the serving cell, all of them.
+        const bool primary = params.m_componentCarrierId == GetPrimaryDlIndex();
+        const uint32_t arfcn = m_cphySapProvider.at(params.m_componentCarrierId)->GetArfcn();
+        for (auto measIdIt = m_varMeasConfig.measIdList.begin();
+             measIdIt != m_varMeasConfig.measIdList.end();
+             ++measIdIt)
         {
-            for (auto measIdIt = m_varMeasConfig.measIdList.begin();
-                 measIdIt != m_varMeasConfig.measIdList.end();
-                 ++measIdIt)
+            auto measObjectIt = m_varMeasConfig.measObjectList.find(measIdIt->second.measObjectId);
+            if (primary || (measObjectIt != m_varMeasConfig.measObjectList.end() &&
+                            measObjectIt->second.measObjectEutra.carrierFreq == arfcn))
             {
                 MeasurementReportTriggering(measIdIt->first);
             }
@@ -1854,6 +1869,7 @@ NrUeRrc::SynchronizeToStrongestCell()
                       "ARFCN from gNB should have been configured as a BWP/CC on UE at setup time");
         auto dlBwp = std::distance(m_cphySapProvider.begin(), dlIt);
         SetPrimaryDlIndex(dlBwp);
+        FollowPrimaryDlWithUl();
         m_cmacSapProvider.at(dlBwp)->Reset();
         m_cphySapProvider.at(dlBwp)->Reset();
         m_cphySapProvider.at(dlBwp)->SynchronizeWithGnb(maxRsrpCellId, m_initDlArfcn);
@@ -4435,6 +4451,26 @@ NrUeRrc::DoNotifyRlcMaxRetx()
 }
 
 void
+NrUeRrc::ForceRadioLinkFailure()
+{
+    NS_LOG_FUNCTION(this << m_imsi);
+    if (m_state != CONNECTED_NORMALLY)
+    {
+        NS_LOG_INFO("IMSI " << m_imsi << " is not connected normally (" << ToString(m_state)
+                            << "): no radio link failure forced");
+        return;
+    }
+    // No reestablishment: the UE is out of reach of its cell, and of the
+    // cells that know its context.
+    m_radioLinkFailureTrace(m_imsi, m_cellId, m_rnti);
+    m_rlfCause = RLF_FORCED;
+    m_rrcSapUser->SendIdealUeContextRemoveRequest(m_rnti);
+    m_asSapUser->NotifyConnectionReleased();
+    // Resets PHY, MAC and bearers, and starts the cell selection.
+    LeaveConnectedMode();
+}
+
+void
 NrUeRrc::RadioLinkFailureDetected(RadioLinkFailureCause cause)
 {
     NS_LOG_FUNCTION(this << "IMSI " << m_imsi << m_rnti << ", cellId " << m_cellId);
@@ -4479,6 +4515,8 @@ ToString(NrUeRrc::RadioLinkFailureCause cause)
         return "CONNECTION_TIMEOUT";
     case NrUeRrc::RLF_RLC_MAX_RETX:
         return "RLC_MAX_RETX";
+    case NrUeRrc::RLF_FORCED:
+        return "FORCED";
     case NrUeRrc::RLF_NONE:
     default:
         return "NONE";
