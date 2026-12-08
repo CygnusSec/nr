@@ -64,8 +64,10 @@ us a note on ns-developers mailing list.
 - Add static NrPhy::ParsePattern(), the inverse of NrPhy::GetPattern(), to convert a TDD pattern string such as "DL|DL|F|UL|UL" to a vector of LteNrTddSlotType.
 - Add NrSqliteStatsTable, a base class for helpers that store trace rows in an SQLite table. It handles table creation, removal of rows with the same seed and run, row caching and batched insertion.
 - Add ``NrUePhy::AssignStreams()``, which forwards to a new protected virtual ``NrUePhy::DoAssignStreams()``, and call it from ``NrHelper::AssignStreams()``, so that UE PHY subclasses can assign streams to their random variables. The base implementation assigns no streams.
+- Add the ``NrGnbRrc::HandoverPreparationTimeoutDuration`` attribute (TRELOCprep, 1 s by default), the ``NrGnbRrc::HandoverFailurePreparation`` trace source, fired when a handover preparation times out, and ``NrUeManager::CancelHandoverPreparation()``.
 
 ### Changed Behavior
+- A source gNB whose X2 HANDOVER REQUEST is answered neither with an ACK nor with a preparation failure within ``HandoverPreparationTimeoutDuration`` sends a HANDOVER CANCEL and keeps serving the UE, instead of leaving it in handover preparation until its radio link fails. An answer that arrives after the timeout is ignored.
 
 ## Changes from NR-v5.2 to v5.3
 

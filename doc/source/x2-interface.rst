@@ -63,7 +63,9 @@ target with SN Status Transfer (see the :doc:`PDCP <pdcp-layer>` section) and fo
 downlink data to the target over X2-U: ``NrEpcX2::DoSendUeData`` adds a ``NrGtpuHeader`` with the
 per-bearer forwarding TEID and sends it on the X2-U socket. The handover leaving/joining windows are
 bounded by the ``HandoverLeavingTimeoutDuration`` and ``HandoverJoiningTimeoutDuration`` attributes
-of ``NrGnbRrc``; there is no dedicated handover-failure recovery. The end-to-end handover procedure
+of ``NrGnbRrc``. A source gNB whose HANDOVER REQUEST is not answered within
+``HandoverPreparationTimeoutDuration`` (TRELOCprep, 1 s by default) cancels the handover and keeps
+serving the UE. The end-to-end handover procedure
 (including inter-numerology handover and the BWP switch) is described in the
 :doc:`RRC <rrc-layer>` section.
 

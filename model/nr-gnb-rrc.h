@@ -497,6 +497,21 @@ class NR_EXPORT NrUeManager : public Object
 
   private:
     /**
+     * Remove the X2-U TEID mapping of a bearer, if it is still this context's.
+     *
+     * @param gtpTeid The GTP-U TEID of the bearer.
+     */
+    void EraseX2uTeid(uint32_t gtpTeid);
+
+  public:
+    /**
+     * Give up a handover in preparation (no answer of the target in time):
+     * the UE stays connected to this cell.
+     */
+    void CancelHandoverPreparation();
+
+  private:
+    /**
      * Add a new NrDataRadioBearerInfo structure to the NrUeManager
      *
      * @param radioBearerInfo
@@ -633,7 +648,7 @@ class NR_EXPORT NrUeManager : public Object
     TracedCallback<uint64_t, uint16_t, uint16_t, uint8_t> m_drbCreatedTrace;
 
     uint16_t m_sourceX2apId;              ///< source X2 ap ID
-    uint16_t m_targetX2apId;              ///< target X2 ap ID
+    uint16_t m_targetX2apId{0};           ///< target X2 ap ID (0 until the target gives it)
     uint16_t m_sourceCellId;              ///< source cell ID
     uint16_t m_targetCellId;              ///< target cell ID
     std::list<uint8_t> m_drbsToBeStarted; ///< DRBS to be started
@@ -672,6 +687,11 @@ class NR_EXPORT NrUeManager : public Object
      * UE CONTEXT RELEASE is received.
      */
     EventId m_handoverLeavingTimeout;
+    /**
+     * Time limit (TRELOCprep) for the target's answer to a handover request,
+     * see NrGnbRrc::HandoverPreparationTimeout(). Cancelled on the answer.
+     */
+    EventId m_handoverPreparationTimeout;
 
     /// Define if the Carrier Aggregation was already configure for the current UE on not
     bool m_caSupportConfigured;
@@ -1139,6 +1159,15 @@ class NR_EXPORT NrGnbRrc : public Object
      * @param rnti the C-RNTI whose timeout expired
      */
     void HandoverLeavingTimeout(uint16_t rnti);
+
+    /**
+     * Cancel a handover still in preparation after
+     * `HandoverPreparationTimeoutDuration` (TRELOCprep): the target did not
+     * answer the handover request in time.
+     *
+     * @param rnti The RNTI of the UE.
+     */
+    void HandoverPreparationTimeout(uint16_t rnti);
 
     /**
      * Send a HandoverRequest through the X2 SAP interface. This method will
@@ -1939,6 +1968,11 @@ class NR_EXPORT NrGnbRrc : public Object
      * Release has been previously received, the UE context is destroyed.
      */
     Time m_handoverLeavingTimeoutDuration;
+    /**
+     * The `HandoverPreparationTimeoutDuration` attribute (TRELOCprep), see
+     * HandoverPreparationTimeout().
+     */
+    Time m_handoverPreparationTimeoutDuration;
 
     /**
      * The `NewUeContext` trace source. Fired upon creation of a new UE context.
@@ -2010,6 +2044,11 @@ class NR_EXPORT NrGnbRrc : public Object
      *
      */
     TracedCallback<uint64_t, uint16_t, uint16_t> m_handoverFailureLeavingTrace;
+    /**
+     * The 'HandoverFailurePreparation' Trace source. Fired when a handover
+     * preparation times out (TRELOCprep) at the source gNB.
+     */
+    TracedCallback<uint64_t, uint16_t, uint16_t> m_handoverFailurePreparationTrace;
     /**
      * The 'HandoverFailureJoining' Trace source. Fired upon handover failure due to handover
      * joining timeout at target gNB
