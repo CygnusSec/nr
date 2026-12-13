@@ -43,6 +43,7 @@ endforeach()
 set(sl_examples
     sl-harq-example
     sl-multi-lc-example
+    sl-pc5-mode2-trace
 )
 foreach(
   example
